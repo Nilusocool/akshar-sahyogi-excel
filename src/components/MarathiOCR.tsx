@@ -115,38 +115,69 @@ const MarathiOCR = () => {
     }
 
     try {
+      console.log('Exporting text to Excel:', extractedText);
+      
       // Create a new workbook
       const wb = XLSX.utils.book_new();
       
-      // Create worksheet data with Marathi text
+      // Create worksheet data with Marathi text - ensuring proper structure
       const wsData = [
-        ['Extracted Marathi Text'],
-        [extractedText]
+        ['Extracted Marathi Text'], // Header row
+        [extractedText], // Text row
+        [''], // Empty row for spacing
+        ['Generated on:', new Date().toLocaleString()], // Timestamp
+        ['Encoding: UTF-8'] // Encoding info
       ];
       
       // Create worksheet
       const ws = XLSX.utils.aoa_to_sheet(wsData);
       
-      // Set column width to accommodate Marathi text
-      ws['!cols'] = [{ width: 50 }];
+      // Set column widths to accommodate Marathi text
+      ws['!cols'] = [
+        { width: 60 }, // Main text column
+        { width: 20 }  // Secondary column
+      ];
+      
+      // Set cell formatting for better display
+      if (ws['A2']) {
+        ws['A2'].s = {
+          font: { name: "Noto Sans Devanagari", size: 14 },
+          alignment: { wrapText: true, vertical: "top" }
+        };
+      }
       
       // Add worksheet to workbook
       XLSX.utils.book_append_sheet(wb, ws, 'Marathi Text');
       
-      // Generate buffer
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      // Generate buffer with proper encoding
+      const excelBuffer = XLSX.write(wb, { 
+        bookType: 'xlsx', 
+        type: 'array',
+        compression: false,
+        Props: {
+          Author: "Marathi OCR App",
+          CreatedDate: new Date()
+        }
+      });
       
       // Create blob and download
-      const blob = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      saveAs(blob, `marathi-text-${Date.now()}.xlsx`);
+      const blob = new Blob([excelBuffer], { 
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
+      });
+      
+      const fileName = `marathi-text-${Date.now()}.xlsx`;
+      saveAs(blob, fileName);
       
       updateStepStatus(4, true);
       
+      console.log('Excel file created successfully:', fileName);
+      
       toast({
-        title: "Excel file exported",
-        description: "Marathi text has been exported to Excel file",
+        title: "Excel file exported successfully",
+        description: `File: ${fileName} - Contains ${extractedText.length} characters`,
       });
     } catch (error) {
+      console.error('Excel export error:', error);
       toast({
         title: "Export failed",
         description: "Failed to create Excel file. Please try again.",
@@ -267,6 +298,28 @@ const MarathiOCR = () => {
                   'Extract Marathi Text'
                 )}
               </Button>
+            </CardContent>
+          </Card>
+
+          {/* Manual Text Input Option */}
+          <Card className="shadow-card transition-smooth hover:shadow-elegant">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-primary" />
+                Manual Text Input
+              </CardTitle>
+              <CardDescription>
+                Or manually enter Marathi text to test Excel export
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Textarea
+                value={extractedText}
+                onChange={(e) => handleTextChange(e.target.value)}
+                placeholder="मराठी मजकूर येथे टाइप करा... (Type Marathi text here...)"
+                className="min-h-24 font-medium text-lg leading-relaxed"
+                style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
+              />
             </CardContent>
           </Card>
 
