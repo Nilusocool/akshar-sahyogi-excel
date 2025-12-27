@@ -3,9 +3,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { Upload, FileText, Download, Loader2, Eye } from 'lucide-react';
+import { Upload, FileText, Download, Loader2, Eye, Languages } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import { supabase } from '@/integrations/supabase/client';
 
 interface OCRStep {
   id: number;
@@ -18,7 +19,9 @@ interface OCRStep {
 const MarathiOCR = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [extractedText, setExtractedText] = useState('');
+  const [translatedText, setTranslatedText] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const { toast } = useToast();
 
@@ -55,6 +58,8 @@ const MarathiOCR = () => {
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
       updateStepStatus(1, true);
+      setExtractedText('');
+      setTranslatedText('');
       
       toast({
         title: "Image uploaded successfully",
@@ -63,32 +68,72 @@ const MarathiOCR = () => {
     }
   };
 
+  const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = error => reject(error);
+    });
+  };
+
   const performOCR = async () => {
     if (!selectedFile) return;
 
     setIsProcessing(true);
+    setTranslatedText('');
     updateStepStatus(2, false, true);
 
     try {
-      // Note: In a real implementation, you would call the Replicate API here
-      // For demonstration, we'll simulate OCR with a delay
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      // Convert file to base64
+      const base64Image = await fileToBase64(selectedFile);
       
-      // Simulated Marathi text - in real implementation, this would come from OCR API
-      const simulatedText = "हे एक नमुना मराठी मजकूर आहे. OCR द्वारे काढलेला मजकूर येथे दिसेल.";
+      console.log('Sending image to OCR service...');
       
-      setExtractedText(simulatedText);
+      // Call the edge function
+      const { data, error } = await supabase.functions.invoke('marathi-ocr', {
+        body: { 
+          imageBase64: base64Image,
+          action: 'ocr'
+        }
+      });
+
+      if (error) {
+        console.error('OCR function error:', error);
+        throw new Error(error.message || 'OCR processing failed');
+      }
+
+      if (!data.success) {
+        throw new Error(data.error || 'Failed to extract text');
+      }
+
+      console.log('OCR completed, extracted text length:', data.result.length);
+      
+      setExtractedText(data.result);
       updateStepStatus(2, true);
       updateStepStatus(3, false, true);
       
       toast({
         title: "OCR completed successfully",
-        description: "Text has been extracted from the image",
+        description: `Extracted ${data.result.length} characters from the image`,
       });
     } catch (error) {
+      console.error('OCR error:', error);
+      
+      let errorMessage = "Failed to extract text from image.";
+      if (error instanceof Error) {
+        if (error.message.includes('Rate limit')) {
+          errorMessage = "Rate limit exceeded. Please wait a moment and try again.";
+        } else if (error.message.includes('credits')) {
+          errorMessage = "AI credits exhausted. Please add credits to continue.";
+        } else {
+          errorMessage = error.message;
+        }
+      }
+      
       toast({
         title: "OCR failed",
-        description: "Failed to extract text from image. Please try again.",
+        description: errorMessage,
         variant: "destructive"
       });
     } finally {
@@ -96,8 +141,72 @@ const MarathiOCR = () => {
     }
   };
 
+  const translateText = async () => {
+    if (!extractedText.trim()) {
+      toast({
+        title: "No text to translate",
+        description: "Please extract Marathi text first",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setIsTranslating(true);
+
+    try {
+      console.log('Sending text for translation...');
+      
+      const { data, error } = await supabase.functions.invoke('marathi-ocr', {
+        body: { 
+          text: extractedText,
+          action: 'translate'
+        }
+      });
+
+      if (error) {
+        console.error('Translation function error:', error);
+        throw new Error(error.message || 'Translation failed');
+      }
+
+      if (!data.success) {
+        throw new Error(data.error || 'Failed to translate text');
+      }
+
+      console.log('Translation completed');
+      
+      setTranslatedText(data.result);
+      
+      toast({
+        title: "Translation completed",
+        description: "Marathi text has been translated to English",
+      });
+    } catch (error) {
+      console.error('Translation error:', error);
+      
+      let errorMessage = "Failed to translate text.";
+      if (error instanceof Error) {
+        if (error.message.includes('Rate limit')) {
+          errorMessage = "Rate limit exceeded. Please wait a moment and try again.";
+        } else if (error.message.includes('credits')) {
+          errorMessage = "AI credits exhausted. Please add credits to continue.";
+        } else {
+          errorMessage = error.message;
+        }
+      }
+      
+      toast({
+        title: "Translation failed",
+        description: errorMessage,
+        variant: "destructive"
+      });
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
   const handleTextChange = (value: string) => {
     setExtractedText(value);
+    setTranslatedText(''); // Clear translation when text changes
     if (value.trim()) {
       updateStepStatus(3, true);
       updateStepStatus(4, false, true);
@@ -120,31 +229,31 @@ const MarathiOCR = () => {
       // Create a new workbook
       const wb = XLSX.utils.book_new();
       
-      // Create worksheet data with Marathi text - ensuring proper structure
-      const wsData = [
-        ['Extracted Marathi Text'], // Header row
-        [extractedText], // Text row
-        [''], // Empty row for spacing
-        ['Generated on:', new Date().toLocaleString()], // Timestamp
-        ['Encoding: UTF-8'] // Encoding info
+      // Create worksheet data with Marathi text and translation
+      const wsData: (string | undefined)[][] = [
+        ['Extracted Marathi Text'],
+        [extractedText],
+        [''],
       ];
+
+      // Add translation if available
+      if (translatedText.trim()) {
+        wsData.push(['English Translation']);
+        wsData.push([translatedText]);
+        wsData.push(['']);
+      }
+
+      wsData.push(['Generated on:', new Date().toLocaleString()]);
+      wsData.push(['Encoding: UTF-8']);
       
       // Create worksheet
       const ws = XLSX.utils.aoa_to_sheet(wsData);
       
       // Set column widths to accommodate Marathi text
       ws['!cols'] = [
-        { width: 60 }, // Main text column
-        { width: 20 }  // Secondary column
+        { width: 80 },
+        { width: 30 }
       ];
-      
-      // Set cell formatting for better display
-      if (ws['A2']) {
-        ws['A2'].s = {
-          font: { name: "Noto Sans Devanagari", size: 14 },
-          alignment: { wrapText: true, vertical: "top" }
-        };
-      }
       
       // Add worksheet to workbook
       XLSX.utils.book_append_sheet(wb, ws, 'Marathi Text');
@@ -174,7 +283,7 @@ const MarathiOCR = () => {
       
       toast({
         title: "Excel file exported successfully",
-        description: `File: ${fileName} - Contains ${extractedText.length} characters`,
+        description: `File: ${fileName}`,
       });
     } catch (error) {
       console.error('Excel export error:', error);
@@ -195,7 +304,7 @@ const MarathiOCR = () => {
             मराठी OCR to Excel
           </h1>
           <p className="text-muted-foreground text-lg">
-            Extract Marathi text from images and export to Excel with perfect Unicode support
+            AI-powered Marathi text extraction with translation and Excel export
           </p>
         </div>
 
@@ -276,10 +385,10 @@ const MarathiOCR = () => {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-primary" />
-                Extract Text with OCR
+                Extract Text with AI OCR
               </CardTitle>
               <CardDescription>
-                Process the image to extract Marathi text using advanced OCR
+                Process the image using Google Gemini AI to extract Marathi text
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -292,34 +401,12 @@ const MarathiOCR = () => {
                 {isProcessing ? (
                   <>
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Processing OCR...
+                    Extracting with AI...
                   </>
                 ) : (
                   'Extract Marathi Text'
                 )}
               </Button>
-            </CardContent>
-          </Card>
-
-          {/* Manual Text Input Option */}
-          <Card className="shadow-card transition-smooth hover:shadow-elegant">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-primary" />
-                Manual Text Input
-              </CardTitle>
-              <CardDescription>
-                Or manually enter Marathi text to test Excel export
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Textarea
-                value={extractedText}
-                onChange={(e) => handleTextChange(e.target.value)}
-                placeholder="मराठी मजकूर येथे टाइप करा... (Type Marathi text here...)"
-                className="min-h-24 font-medium text-lg leading-relaxed"
-                style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
-              />
             </CardContent>
           </Card>
 
@@ -335,12 +422,68 @@ const MarathiOCR = () => {
                   Review the extracted text and make any necessary corrections
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
                 <Textarea
                   value={extractedText}
                   onChange={(e) => handleTextChange(e.target.value)}
                   placeholder="Extracted Marathi text will appear here..."
                   className="min-h-32 font-medium text-lg leading-relaxed"
+                  style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
+                />
+                
+                {/* Translation Button */}
+                <Button
+                  onClick={translateText}
+                  disabled={isTranslating || !extractedText.trim()}
+                  variant="outline"
+                  className="w-full"
+                  size="lg"
+                >
+                  {isTranslating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Translating...
+                    </>
+                  ) : (
+                    <>
+                      <Languages className="w-4 h-4 mr-2" />
+                      Translate to English
+                    </>
+                  )}
+                </Button>
+
+                {/* Translation Result */}
+                {translatedText && (
+                  <div className="mt-4 p-4 bg-muted rounded-lg">
+                    <p className="text-sm font-medium mb-2 flex items-center gap-2">
+                      <Languages className="w-4 h-4" />
+                      English Translation:
+                    </p>
+                    <p className="text-base leading-relaxed">{translatedText}</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Manual Text Input Option */}
+          {!extractedText && (
+            <Card className="shadow-card transition-smooth hover:shadow-elegant">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-primary" />
+                  Manual Text Input
+                </CardTitle>
+                <CardDescription>
+                  Or manually enter Marathi text if you don't have an image
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Textarea
+                  value={extractedText}
+                  onChange={(e) => handleTextChange(e.target.value)}
+                  placeholder="मराठी मजकूर येथे टाइप करा... (Type Marathi text here...)"
+                  className="min-h-24 font-medium text-lg leading-relaxed"
                   style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
                 />
               </CardContent>
@@ -356,7 +499,7 @@ const MarathiOCR = () => {
                   Export to Excel
                 </CardTitle>
                 <CardDescription>
-                  Download the Marathi text as an Excel file with proper Unicode support
+                  Download the Marathi text {translatedText ? 'and English translation ' : ''}as an Excel file
                 </CardDescription>
               </CardHeader>
               <CardContent>
