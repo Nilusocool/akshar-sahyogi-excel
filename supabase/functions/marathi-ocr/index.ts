@@ -64,19 +64,27 @@ Important: Return ONLY the Marathi text content. Do not add any explanations, he
       if (!text) {
         throw new Error("Text is required for translation");
       }
-      // Translation: Marathi to English
+      // Translation: Marathi to English with word meanings
       messages = [
         {
           role: "system",
           content: `You are an expert translator specializing in Marathi to English translation.
 Your task is to:
 1. Translate the provided Marathi text accurately to English
-2. Preserve the meaning and nuance of the original text
-3. Maintain paragraph structure and formatting
-4. Return ONLY the English translation, nothing else
-5. If certain words or phrases are names or proper nouns, keep them as-is or transliterate them
+2. Identify important/key Marathi words and provide their individual meanings
+3. Return a JSON response in this exact format:
+{
+  "translation": "The full English translation here",
+  "wordMeanings": [
+    {"word": "मराठी_word_1", "meaning": "English meaning"},
+    {"word": "मराठी_word_2", "meaning": "English meaning"}
+  ]
+}
 
-Important: Return ONLY the English translation. Do not add explanations or the original text.`
+Rules:
+- Include 5-10 key vocabulary words with meanings
+- Focus on nouns, verbs, and important adjectives
+- Return ONLY valid JSON, no other text`
         },
         {
           role: "user",

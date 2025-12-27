@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { Upload, FileText, Download, Loader2, Eye, Languages } from 'lucide-react';
+import { Upload, FileText, Download, Loader2, Eye, Languages, Copy, BookOpen, ChevronDown, ChevronUp } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { supabase } from '@/integrations/supabase/client';
@@ -16,13 +16,19 @@ interface OCRStep {
   active: boolean;
 }
 
+interface TranslationResult {
+  translation: string;
+  wordMeanings: { word: string; meaning: string }[];
+}
+
 const MarathiOCR = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [extractedText, setExtractedText] = useState('');
-  const [translatedText, setTranslatedText] = useState('');
+  const [translationResult, setTranslationResult] = useState<TranslationResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isTranslating, setIsTranslating] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [showTranslation, setShowTranslation] = useState(false);
   const { toast } = useToast();
 
   const [steps, setSteps] = useState<OCRStep[]>([
@@ -42,6 +48,51 @@ const MarathiOCR = () => {
     ));
   };
 
+  const copyToClipboard = async () => {
+    if (!extractedText.trim()) {
+      toast({
+        title: "Nothing to copy",
+        description: "No text available to copy",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(extractedText);
+      toast({
+        title: "Copied!",
+        description: "Marathi text copied to clipboard",
+      });
+    } catch (error) {
+      // Fallback for older browsers
+      const textArea = document.createElement('textarea');
+      textArea.value = extractedText;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-999999px';
+      textArea.style.top = '-999999px';
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      
+      try {
+        document.execCommand('copy');
+        toast({
+          title: "Copied!",
+          description: "Marathi text copied to clipboard",
+        });
+      } catch (err) {
+        toast({
+          title: "Copy failed",
+          description: "Please select and copy the text manually",
+          variant: "destructive"
+        });
+      }
+      
+      document.body.removeChild(textArea);
+    }
+  };
+
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
@@ -59,7 +110,8 @@ const MarathiOCR = () => {
       setPreviewUrl(url);
       updateStepStatus(1, true);
       setExtractedText('');
-      setTranslatedText('');
+      setTranslationResult(null);
+      setShowTranslation(false);
       
       toast({
         title: "Image uploaded successfully",
@@ -81,16 +133,15 @@ const MarathiOCR = () => {
     if (!selectedFile) return;
 
     setIsProcessing(true);
-    setTranslatedText('');
+    setTranslationResult(null);
+    setShowTranslation(false);
     updateStepStatus(2, false, true);
 
     try {
-      // Convert file to base64
       const base64Image = await fileToBase64(selectedFile);
       
       console.log('Sending image to OCR service...');
       
-      // Call the edge function
       const { data, error } = await supabase.functions.invoke('marathi-ocr', {
         body: { 
           imageBase64: base64Image,
@@ -172,13 +223,28 @@ const MarathiOCR = () => {
         throw new Error(data.error || 'Failed to translate text');
       }
 
-      console.log('Translation completed');
+      console.log('Translation completed:', data.result);
       
-      setTranslatedText(data.result);
+      // Parse the JSON response
+      try {
+        const parsed = JSON.parse(data.result);
+        setTranslationResult({
+          translation: parsed.translation || data.result,
+          wordMeanings: parsed.wordMeanings || []
+        });
+      } catch {
+        // If parsing fails, use the raw result
+        setTranslationResult({
+          translation: data.result,
+          wordMeanings: []
+        });
+      }
+      
+      setShowTranslation(true);
       
       toast({
         title: "Translation completed",
-        description: "Marathi text has been translated to English",
+        description: "Marathi text has been translated to English with word meanings",
       });
     } catch (error) {
       console.error('Translation error:', error);
@@ -206,7 +272,8 @@ const MarathiOCR = () => {
 
   const handleTextChange = (value: string) => {
     setExtractedText(value);
-    setTranslatedText(''); // Clear translation when text changes
+    setTranslationResult(null);
+    setShowTranslation(false);
     if (value.trim()) {
       updateStepStatus(3, true);
       updateStepStatus(4, false, true);
@@ -226,10 +293,8 @@ const MarathiOCR = () => {
     try {
       console.log('Exporting text to Excel:', extractedText);
       
-      // Create a new workbook
       const wb = XLSX.utils.book_new();
       
-      // Create worksheet data with Marathi text and translation
       const wsData: (string | undefined)[][] = [
         ['Extracted Marathi Text'],
         [extractedText],
@@ -237,28 +302,34 @@ const MarathiOCR = () => {
       ];
 
       // Add translation if available
-      if (translatedText.trim()) {
+      if (translationResult?.translation) {
         wsData.push(['English Translation']);
-        wsData.push([translatedText]);
+        wsData.push([translationResult.translation]);
         wsData.push(['']);
+        
+        // Add word meanings
+        if (translationResult.wordMeanings.length > 0) {
+          wsData.push(['Word Meanings']);
+          wsData.push(['Marathi Word', 'English Meaning']);
+          translationResult.wordMeanings.forEach(({ word, meaning }) => {
+            wsData.push([word, meaning]);
+          });
+          wsData.push(['']);
+        }
       }
 
       wsData.push(['Generated on:', new Date().toLocaleString()]);
       wsData.push(['Encoding: UTF-8']);
       
-      // Create worksheet
       const ws = XLSX.utils.aoa_to_sheet(wsData);
       
-      // Set column widths to accommodate Marathi text
       ws['!cols'] = [
         { width: 80 },
-        { width: 30 }
+        { width: 40 }
       ];
       
-      // Add worksheet to workbook
       XLSX.utils.book_append_sheet(wb, ws, 'Marathi Text');
       
-      // Generate buffer with proper encoding
       const excelBuffer = XLSX.write(wb, { 
         bookType: 'xlsx', 
         type: 'array',
@@ -269,7 +340,6 @@ const MarathiOCR = () => {
         }
       });
       
-      // Create blob and download
       const blob = new Blob([excelBuffer], { 
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
       });
@@ -388,7 +458,7 @@ const MarathiOCR = () => {
                 Extract Text with AI OCR
               </CardTitle>
               <CardDescription>
-                Process the image using Google Gemini AI to extract Marathi text
+                Process the image using AI to extract Marathi text
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -419,7 +489,7 @@ const MarathiOCR = () => {
                   Review & Edit Extracted Text
                 </CardTitle>
                 <CardDescription>
-                  Review the extracted text and make any necessary corrections
+                  Review the extracted text, copy it, or translate it
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -431,37 +501,116 @@ const MarathiOCR = () => {
                   style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
                 />
                 
-                {/* Translation Button */}
-                <Button
-                  onClick={translateText}
-                  disabled={isTranslating || !extractedText.trim()}
-                  variant="outline"
-                  className="w-full"
-                  size="lg"
-                >
-                  {isTranslating ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Translating...
-                    </>
-                  ) : (
-                    <>
-                      <Languages className="w-4 h-4 mr-2" />
-                      Translate to English
-                    </>
-                  )}
-                </Button>
+                {/* Action Buttons */}
+                <div className="flex gap-3">
+                  <Button
+                    onClick={copyToClipboard}
+                    variant="outline"
+                    className="flex-1"
+                    size="lg"
+                  >
+                    <Copy className="w-4 h-4 mr-2" />
+                    Copy Text
+                  </Button>
+                </div>
 
-                {/* Translation Result */}
-                {translatedText && (
-                  <div className="mt-4 p-4 bg-muted rounded-lg">
-                    <p className="text-sm font-medium mb-2 flex items-center gap-2">
-                      <Languages className="w-4 h-4" />
-                      English Translation:
-                    </p>
-                    <p className="text-base leading-relaxed">{translatedText}</p>
-                  </div>
-                )}
+                {/* Translation Section - Collapsible */}
+                <div className="border border-border rounded-lg overflow-hidden">
+                  <button
+                    onClick={() => setShowTranslation(!showTranslation)}
+                    className="w-full flex items-center justify-between p-4 bg-muted/50 hover:bg-muted transition-smooth"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Languages className="w-5 h-5 text-primary" />
+                      <span className="font-medium">Translation & Word Meanings</span>
+                      <span className="text-xs text-muted-foreground">(Optional)</span>
+                    </div>
+                    {showTranslation ? (
+                      <ChevronUp className="w-5 h-5" />
+                    ) : (
+                      <ChevronDown className="w-5 h-5" />
+                    )}
+                  </button>
+                  
+                  {showTranslation && (
+                    <div className="p-4 space-y-4">
+                      {!translationResult ? (
+                        <Button
+                          onClick={translateText}
+                          disabled={isTranslating || !extractedText.trim()}
+                          variant="secondary"
+                          className="w-full"
+                          size="lg"
+                        >
+                          {isTranslating ? (
+                            <>
+                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                              Translating...
+                            </>
+                          ) : (
+                            <>
+                              <Languages className="w-4 h-4 mr-2" />
+                              Translate to English with Word Meanings
+                            </>
+                          )}
+                        </Button>
+                      ) : (
+                        <div className="space-y-4">
+                          {/* English Translation */}
+                          <div className="p-4 bg-muted rounded-lg">
+                            <p className="text-sm font-medium mb-2 flex items-center gap-2">
+                              <Languages className="w-4 h-4" />
+                              English Translation:
+                            </p>
+                            <p className="text-base leading-relaxed">{translationResult.translation}</p>
+                          </div>
+
+                          {/* Word Meanings */}
+                          {translationResult.wordMeanings.length > 0 && (
+                            <div className="p-4 bg-muted rounded-lg">
+                              <p className="text-sm font-medium mb-3 flex items-center gap-2">
+                                <BookOpen className="w-4 h-4" />
+                                Word Meanings:
+                              </p>
+                              <div className="grid gap-2">
+                                {translationResult.wordMeanings.map((item, index) => (
+                                  <div 
+                                    key={index} 
+                                    className="flex items-center gap-3 p-2 bg-background rounded border border-border"
+                                  >
+                                    <span 
+                                      className="font-medium text-primary min-w-24"
+                                      style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
+                                    >
+                                      {item.word}
+                                    </span>
+                                    <span className="text-muted-foreground">→</span>
+                                    <span>{item.meaning}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Translate Again Button */}
+                          <Button
+                            onClick={translateText}
+                            disabled={isTranslating}
+                            variant="outline"
+                            size="sm"
+                          >
+                            {isTranslating ? (
+                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                            ) : (
+                              <Languages className="w-4 h-4 mr-2" />
+                            )}
+                            Translate Again
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </CardContent>
             </Card>
           )}
@@ -499,7 +648,7 @@ const MarathiOCR = () => {
                   Export to Excel
                 </CardTitle>
                 <CardDescription>
-                  Download the Marathi text {translatedText ? 'and English translation ' : ''}as an Excel file
+                  Download the Marathi text {translationResult ? 'with translation and word meanings ' : ''}as an Excel file
                 </CardDescription>
               </CardHeader>
               <CardContent>
