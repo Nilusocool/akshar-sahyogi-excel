@@ -1,9 +1,24 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { Upload, FileText, Download, Loader2, Eye, Languages, Copy, BookOpen, ChevronDown, ChevronUp } from 'lucide-react';
+import { 
+  Upload, 
+  FileText, 
+  Download, 
+  Loader2, 
+  Eye, 
+  Languages, 
+  Copy, 
+  BookOpen, 
+  ChevronDown, 
+  ChevronUp,
+  Sparkles,
+  Check,
+  ImageIcon,
+  Wand2
+} from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { supabase } from '@/integrations/supabase/client';
@@ -11,7 +26,7 @@ import { supabase } from '@/integrations/supabase/client';
 interface OCRStep {
   id: number;
   title: string;
-  description: string;
+  icon: React.ReactNode;
   completed: boolean;
   active: boolean;
 }
@@ -32,10 +47,10 @@ const MarathiOCR = () => {
   const { toast } = useToast();
 
   const [steps, setSteps] = useState<OCRStep[]>([
-    { id: 1, title: 'Upload Image', description: 'Select a Marathi text image', completed: false, active: true },
-    { id: 2, title: 'Run OCR', description: 'Extract text from image', completed: false, active: false },
-    { id: 3, title: 'Review Text', description: 'Edit extracted text', completed: false, active: false },
-    { id: 4, title: 'Export Excel', description: 'Download as .xlsx file', completed: false, active: false },
+    { id: 1, title: 'Upload', icon: <Upload className="w-5 h-5" />, completed: false, active: true },
+    { id: 2, title: 'Extract', icon: <Wand2 className="w-5 h-5" />, completed: false, active: false },
+    { id: 3, title: 'Review', icon: <Eye className="w-5 h-5" />, completed: false, active: false },
+    { id: 4, title: 'Export', icon: <Download className="w-5 h-5" />, completed: false, active: false },
   ]);
 
   const updateStepStatus = (stepId: number, completed: boolean, active: boolean = false) => {
@@ -65,7 +80,6 @@ const MarathiOCR = () => {
         description: "Marathi text copied to clipboard",
       });
     } catch (error) {
-      // Fallback for older browsers
       const textArea = document.createElement('textarea');
       textArea.value = extractedText;
       textArea.style.position = 'fixed';
@@ -114,8 +128,8 @@ const MarathiOCR = () => {
       setShowTranslation(false);
       
       toast({
-        title: "Image uploaded successfully",
-        description: `File: ${file.name}`,
+        title: "Image uploaded",
+        description: file.name,
       });
     }
   };
@@ -140,8 +154,6 @@ const MarathiOCR = () => {
     try {
       const base64Image = await fileToBase64(selectedFile);
       
-      console.log('Sending image to OCR service...');
-      
       const { data, error } = await supabase.functions.invoke('marathi-ocr', {
         body: { 
           imageBase64: base64Image,
@@ -150,7 +162,6 @@ const MarathiOCR = () => {
       });
 
       if (error) {
-        console.error('OCR function error:', error);
         throw new Error(error.message || 'OCR processing failed');
       }
 
@@ -158,25 +169,21 @@ const MarathiOCR = () => {
         throw new Error(data.error || 'Failed to extract text');
       }
 
-      console.log('OCR completed, extracted text length:', data.result.length);
-      
       setExtractedText(data.result);
       updateStepStatus(2, true);
       updateStepStatus(3, false, true);
       
       toast({
-        title: "OCR completed successfully",
-        description: `Extracted ${data.result.length} characters from the image`,
+        title: "Text extracted",
+        description: `${data.result.length} characters detected`,
       });
     } catch (error) {
-      console.error('OCR error:', error);
-      
       let errorMessage = "Failed to extract text from image.";
       if (error instanceof Error) {
         if (error.message.includes('Rate limit')) {
-          errorMessage = "Rate limit exceeded. Please wait a moment and try again.";
+          errorMessage = "Rate limit exceeded. Please wait and try again.";
         } else if (error.message.includes('credits')) {
-          errorMessage = "AI credits exhausted. Please add credits to continue.";
+          errorMessage = "AI credits exhausted.";
         } else {
           errorMessage = error.message;
         }
@@ -205,8 +212,6 @@ const MarathiOCR = () => {
     setIsTranslating(true);
 
     try {
-      console.log('Sending text for translation...');
-      
       const { data, error } = await supabase.functions.invoke('marathi-ocr', {
         body: { 
           text: extractedText,
@@ -215,7 +220,6 @@ const MarathiOCR = () => {
       });
 
       if (error) {
-        console.error('Translation function error:', error);
         throw new Error(error.message || 'Translation failed');
       }
 
@@ -223,9 +227,6 @@ const MarathiOCR = () => {
         throw new Error(data.error || 'Failed to translate text');
       }
 
-      console.log('Translation completed:', data.result);
-      
-      // Parse the JSON response
       try {
         const parsed = JSON.parse(data.result);
         setTranslationResult({
@@ -233,7 +234,6 @@ const MarathiOCR = () => {
           wordMeanings: parsed.wordMeanings || []
         });
       } catch {
-        // If parsing fails, use the raw result
         setTranslationResult({
           translation: data.result,
           wordMeanings: []
@@ -243,18 +243,16 @@ const MarathiOCR = () => {
       setShowTranslation(true);
       
       toast({
-        title: "Translation completed",
-        description: "Marathi text has been translated to English with word meanings",
+        title: "Translation complete",
+        description: "Marathi text translated with word meanings",
       });
     } catch (error) {
-      console.error('Translation error:', error);
-      
       let errorMessage = "Failed to translate text.";
       if (error instanceof Error) {
         if (error.message.includes('Rate limit')) {
-          errorMessage = "Rate limit exceeded. Please wait a moment and try again.";
+          errorMessage = "Rate limit exceeded. Please wait.";
         } else if (error.message.includes('credits')) {
-          errorMessage = "AI credits exhausted. Please add credits to continue.";
+          errorMessage = "AI credits exhausted.";
         } else {
           errorMessage = error.message;
         }
@@ -291,8 +289,6 @@ const MarathiOCR = () => {
     }
 
     try {
-      console.log('Exporting text to Excel:', extractedText);
-      
       const wb = XLSX.utils.book_new();
       
       const wsData: (string | undefined)[][] = [
@@ -301,13 +297,11 @@ const MarathiOCR = () => {
         [''],
       ];
 
-      // Add translation if available
       if (translationResult?.translation) {
         wsData.push(['English Translation']);
         wsData.push([translationResult.translation]);
         wsData.push(['']);
         
-        // Add word meanings
         if (translationResult.wordMeanings.length > 0) {
           wsData.push(['Word Meanings']);
           wsData.push(['Marathi Word', 'English Meaning']);
@@ -349,197 +343,208 @@ const MarathiOCR = () => {
       
       updateStepStatus(4, true);
       
-      console.log('Excel file created successfully:', fileName);
-      
       toast({
-        title: "Excel file exported successfully",
-        description: `File: ${fileName}`,
+        title: "Excel exported",
+        description: fileName,
       });
     } catch (error) {
-      console.error('Excel export error:', error);
       toast({
         title: "Export failed",
-        description: "Failed to create Excel file. Please try again.",
+        description: "Failed to create Excel file.",
         variant: "destructive"
       });
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-secondary py-8 px-4">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold bg-gradient-primary bg-clip-text text-transparent mb-4">
-            मराठी OCR to Excel
-          </h1>
-          <p className="text-muted-foreground text-lg">
-            AI-powered Marathi text extraction with translation and Excel export
-          </p>
-        </div>
+    <div className="min-h-screen bg-gradient-secondary">
+      {/* Hero Header */}
+      <div className="hero-gradient text-primary-foreground px-4 pt-8 pb-16 relative">
+        <div className="max-w-4xl mx-auto relative z-10">
+          {/* Title */}
+          <div className="text-center mb-8 animate-fade-in">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-sm mb-4">
+              <Sparkles className="w-4 h-4" />
+              <span className="text-sm font-medium">AI-Powered OCR</span>
+            </div>
+            <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-3 font-display">
+              मराठी OCR
+            </h1>
+            <p className="text-lg text-white/80 max-w-md mx-auto">
+              Extract, translate & export Marathi text with AI precision
+            </p>
+          </div>
 
-        {/* Progress Steps */}
-        <div className="mb-8">
-          <div className="flex justify-between items-center">
+          {/* Progress Steps - Horizontal Pills */}
+          <div className="flex justify-center gap-3 mb-6 animate-fade-in" style={{ animationDelay: '0.1s' }}>
             {steps.map((step, index) => (
-              <div key={step.id} className="flex items-center">
-                <div className={`
-                  flex items-center justify-center w-10 h-10 rounded-full border-2 transition-smooth
+              <div 
+                key={step.id}
+                className={`
+                  flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium transition-all duration-300
                   ${step.completed 
-                    ? 'bg-primary border-primary text-primary-foreground' 
+                    ? 'bg-white text-primary shadow-lg' 
                     : step.active 
-                    ? 'border-primary text-primary' 
-                    : 'border-muted text-muted-foreground'
+                    ? 'bg-white/20 text-white backdrop-blur-sm border border-white/30' 
+                    : 'bg-white/10 text-white/60 backdrop-blur-sm'
+                  }
+                `}
+              >
+                <span className={`
+                  w-6 h-6 rounded-full flex items-center justify-center text-xs
+                  ${step.completed 
+                    ? 'bg-primary text-white' 
+                    : step.active
+                    ? 'bg-white/20'
+                    : 'bg-white/10'
                   }
                 `}>
-                  {step.completed ? '✓' : step.id}
-                </div>
-                {index < steps.length - 1 && (
-                  <div className={`
-                    h-1 w-20 ml-4 transition-smooth
-                    ${step.completed ? 'bg-primary' : 'bg-muted'}
-                  `} />
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-between mt-2">
-            {steps.map(step => (
-              <div key={step.id} className="text-center">
-                <p className="text-sm font-medium">{step.title}</p>
-                <p className="text-xs text-muted-foreground">{step.description}</p>
+                  {step.completed ? <Check className="w-3.5 h-3.5" /> : step.id}
+                </span>
+                <span className="hidden sm:inline">{step.title}</span>
               </div>
             ))}
           </div>
         </div>
+      </div>
 
-        <div className="grid gap-6">
-          {/* Step 1: Upload Image */}
-          <Card className="shadow-card transition-smooth hover:shadow-elegant">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Upload className="w-5 h-5 text-primary" />
-                Upload Marathi Text Image
-              </CardTitle>
-              <CardDescription>
-                Select a PNG or JPG image containing Marathi text
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileUpload}
-                  className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-accent file:text-accent-foreground hover:file:bg-accent/80 transition-smooth"
-                />
-                {previewUrl && (
-                  <div className="border border-border rounded-lg p-4">
-                    <p className="text-sm font-medium mb-2 flex items-center gap-2">
-                      <Eye className="w-4 h-4" />
-                      Image Preview:
-                    </p>
-                    <img
-                      src={previewUrl}
-                      alt="Uploaded image"
-                      className="max-w-full max-h-64 object-contain rounded-lg"
+      {/* Main Content - Floating Cards */}
+      <div className="max-w-4xl mx-auto px-4 -mt-8 pb-12">
+        <div className="space-y-5">
+          {/* Upload Section */}
+          <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
+            <CardContent className="p-6">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-primary flex items-center justify-center shadow-button flex-shrink-0">
+                  <ImageIcon className="w-6 h-6 text-white" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-lg font-semibold text-foreground mb-1">Upload Image</h3>
+                  <p className="text-sm text-muted-foreground mb-4">Select a PNG or JPG with Marathi text</p>
+                  
+                  <label className="relative block">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileUpload}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     />
-                  </div>
-                )}
+                    <div className="border-2 border-dashed border-border rounded-2xl p-6 text-center hover:border-primary hover:bg-primary/5 transition-all duration-300 cursor-pointer">
+                      <Upload className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+                      <p className="text-sm font-medium text-foreground">Click or drag to upload</p>
+                      <p className="text-xs text-muted-foreground mt-1">PNG, JPG up to 10MB</p>
+                    </div>
+                  </label>
+
+                  {previewUrl && (
+                    <div className="mt-4 relative rounded-2xl overflow-hidden border border-border">
+                      <img
+                        src={previewUrl}
+                        alt="Uploaded image"
+                        className="w-full max-h-64 object-contain bg-muted/50"
+                      />
+                      <div className="absolute top-3 right-3">
+                        <span className="px-3 py-1 rounded-full bg-success text-success-foreground text-xs font-medium">
+                          Ready
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </CardContent>
           </Card>
 
-          {/* Step 2: Run OCR */}
-          <Card className="shadow-card transition-smooth hover:shadow-elegant">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-primary" />
-                Extract Text with AI OCR
-              </CardTitle>
-              <CardDescription>
-                Process the image using AI to extract Marathi text
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button
-                onClick={performOCR}
-                disabled={!selectedFile || isProcessing}
-                className="w-full bg-gradient-primary hover:opacity-90 transition-smooth"
-                size="lg"
-              >
-                {isProcessing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Extracting with AI...
-                  </>
-                ) : (
-                  'Extract Marathi Text'
-                )}
-              </Button>
-            </CardContent>
-          </Card>
+          {/* OCR Button */}
+          {selectedFile && !extractedText && (
+            <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up" style={{ animationDelay: '0.3s' }}>
+              <CardContent className="p-6">
+                <Button
+                  onClick={performOCR}
+                  disabled={isProcessing}
+                  className="w-full h-14 rounded-2xl bg-gradient-primary hover:opacity-90 text-lg font-semibold btn-glow"
+                  size="lg"
+                >
+                  {isProcessing ? (
+                    <>
+                      <Loader2 className="w-5 h-5 mr-3 animate-spin" />
+                      Extracting with AI...
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="w-5 h-5 mr-3" />
+                      Extract Text with AI
+                    </>
+                  )}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
-          {/* Step 3: Review Text */}
+          {/* Extracted Text Section */}
           {extractedText && (
-            <Card className="shadow-card transition-smooth hover:shadow-elegant">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Eye className="w-5 h-5 text-primary" />
-                  Review & Edit Extracted Text
-                </CardTitle>
-                <CardDescription>
-                  Review the extracted text, copy it, or translate it
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <Textarea
-                  value={extractedText}
-                  onChange={(e) => handleTextChange(e.target.value)}
-                  placeholder="Extracted Marathi text will appear here..."
-                  className="min-h-32 font-medium text-lg leading-relaxed"
-                  style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
-                />
-                
-                {/* Action Buttons */}
-                <div className="flex gap-3">
-                  <Button
-                    onClick={copyToClipboard}
-                    variant="outline"
-                    className="flex-1"
-                    size="lg"
-                  >
-                    <Copy className="w-4 h-4 mr-2" />
-                    Copy Text
-                  </Button>
-                </div>
+            <>
+              <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up">
+                <CardContent className="p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-gradient-primary flex items-center justify-center">
+                        <FileText className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-foreground">Extracted Text</h3>
+                        <p className="text-xs text-muted-foreground">{extractedText.length} characters</p>
+                      </div>
+                    </div>
+                    <Button
+                      onClick={copyToClipboard}
+                      variant="outline"
+                      size="sm"
+                      className="rounded-xl gap-2"
+                    >
+                      <Copy className="w-4 h-4" />
+                      Copy
+                    </Button>
+                  </div>
+                  
+                  <Textarea
+                    value={extractedText}
+                    onChange={(e) => handleTextChange(e.target.value)}
+                    placeholder="Extracted Marathi text..."
+                    className="min-h-32 font-devanagari text-lg leading-relaxed rounded-2xl border-border focus:border-primary resize-none"
+                  />
+                </CardContent>
+              </Card>
 
-                {/* Translation Section - Collapsible */}
-                <div className="border border-border rounded-lg overflow-hidden">
+              {/* Translation Section */}
+              <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up">
+                <CardContent className="p-0">
                   <button
                     onClick={() => setShowTranslation(!showTranslation)}
-                    className="w-full flex items-center justify-between p-4 bg-muted/50 hover:bg-muted transition-smooth"
+                    className="w-full flex items-center justify-between p-6 hover:bg-muted/50 transition-colors"
                   >
-                    <div className="flex items-center gap-2">
-                      <Languages className="w-5 h-5 text-primary" />
-                      <span className="font-medium">Translation & Word Meanings</span>
-                      <span className="text-xs text-muted-foreground">(Optional)</span>
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-accent/20 flex items-center justify-center">
+                        <Languages className="w-5 h-5 text-accent" />
+                      </div>
+                      <div className="text-left">
+                        <h3 className="font-semibold text-foreground">Translation & Meanings</h3>
+                        <p className="text-xs text-muted-foreground">English translation with vocabulary</p>
+                      </div>
                     </div>
-                    {showTranslation ? (
-                      <ChevronUp className="w-5 h-5" />
-                    ) : (
-                      <ChevronDown className="w-5 h-5" />
-                    )}
+                    <div className={`w-8 h-8 rounded-full bg-muted flex items-center justify-center transition-transform duration-300 ${showTranslation ? 'rotate-180' : ''}`}>
+                      <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                    </div>
                   </button>
                   
                   {showTranslation && (
-                    <div className="p-4 space-y-4">
+                    <div className="px-6 pb-6 space-y-4 animate-fade-in">
                       {!translationResult ? (
                         <Button
                           onClick={translateText}
-                          disabled={isTranslating || !extractedText.trim()}
+                          disabled={isTranslating}
                           variant="secondary"
-                          className="w-full"
+                          className="w-full h-12 rounded-xl"
                           size="lg"
                         >
                           {isTranslating ? (
@@ -550,116 +555,108 @@ const MarathiOCR = () => {
                           ) : (
                             <>
                               <Languages className="w-4 h-4 mr-2" />
-                              Translate to English with Word Meanings
+                              Translate with Word Meanings
                             </>
                           )}
                         </Button>
                       ) : (
                         <div className="space-y-4">
-                          {/* English Translation */}
-                          <div className="p-4 bg-muted rounded-lg">
-                            <p className="text-sm font-medium mb-2 flex items-center gap-2">
-                              <Languages className="w-4 h-4" />
-                              English Translation:
-                            </p>
-                            <p className="text-base leading-relaxed">{translationResult.translation}</p>
+                          {/* Translation */}
+                          <div className="p-4 bg-muted rounded-2xl">
+                            <div className="flex items-center gap-2 mb-2">
+                              <Languages className="w-4 h-4 text-muted-foreground" />
+                              <span className="text-sm font-medium text-muted-foreground">English Translation</span>
+                            </div>
+                            <p className="text-foreground leading-relaxed">{translationResult.translation}</p>
                           </div>
 
                           {/* Word Meanings */}
                           {translationResult.wordMeanings.length > 0 && (
-                            <div className="p-4 bg-muted rounded-lg">
-                              <p className="text-sm font-medium mb-3 flex items-center gap-2">
-                                <BookOpen className="w-4 h-4" />
-                                Word Meanings:
-                              </p>
+                            <div className="p-4 bg-muted rounded-2xl">
+                              <div className="flex items-center gap-2 mb-3">
+                                <BookOpen className="w-4 h-4 text-muted-foreground" />
+                                <span className="text-sm font-medium text-muted-foreground">Vocabulary</span>
+                              </div>
                               <div className="grid gap-2">
                                 {translationResult.wordMeanings.map((item, index) => (
                                   <div 
                                     key={index} 
-                                    className="flex items-center gap-3 p-2 bg-background rounded border border-border"
+                                    className="flex items-center gap-3 p-3 bg-card rounded-xl border border-border"
                                   >
-                                    <span 
-                                      className="font-medium text-primary min-w-24"
-                                      style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
-                                    >
+                                    <span className="font-medium text-primary font-devanagari min-w-20">
                                       {item.word}
                                     </span>
                                     <span className="text-muted-foreground">→</span>
-                                    <span>{item.meaning}</span>
+                                    <span className="text-foreground">{item.meaning}</span>
                                   </div>
                                 ))}
                               </div>
                             </div>
                           )}
 
-                          {/* Translate Again Button */}
                           <Button
                             onClick={translateText}
                             disabled={isTranslating}
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
+                            className="rounded-xl"
                           >
-                            {isTranslating ? (
-                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                            ) : (
-                              <Languages className="w-4 h-4 mr-2" />
-                            )}
+                            {isTranslating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Languages className="w-4 h-4 mr-2" />}
                             Translate Again
                           </Button>
                         </div>
                       )}
                     </div>
                   )}
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+
+              {/* Export Section */}
+              <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up">
+                <CardContent className="p-6">
+                  <div className="flex items-start gap-4 mb-4">
+                    <div className="w-10 h-10 rounded-xl bg-success/20 flex items-center justify-center">
+                      <Download className="w-5 h-5 text-success" />
+                    </div>
+                    <div>
+                      <h3 className="font-semibold text-foreground">Export to Excel</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Download {translationResult ? 'with translations ' : ''}as .xlsx
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    onClick={exportToExcel}
+                    className="w-full h-14 rounded-2xl bg-gradient-primary hover:opacity-90 text-lg font-semibold btn-glow"
+                    size="lg"
+                  >
+                    <Download className="w-5 h-5 mr-3" />
+                    Download Excel File
+                  </Button>
+                </CardContent>
+              </Card>
+            </>
           )}
 
-          {/* Manual Text Input Option */}
-          {!extractedText && (
-            <Card className="shadow-card transition-smooth hover:shadow-elegant">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-primary" />
-                  Manual Text Input
-                </CardTitle>
-                <CardDescription>
-                  Or manually enter Marathi text if you don't have an image
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
+          {/* Manual Input Option */}
+          {!extractedText && !selectedFile && (
+            <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up" style={{ animationDelay: '0.3s' }}>
+              <CardContent className="p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center">
+                    <FileText className="w-5 h-5 text-muted-foreground" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-foreground">Manual Input</h3>
+                    <p className="text-sm text-muted-foreground">Type or paste Marathi text directly</p>
+                  </div>
+                </div>
                 <Textarea
                   value={extractedText}
                   onChange={(e) => handleTextChange(e.target.value)}
-                  placeholder="मराठी मजकूर येथे टाइप करा... (Type Marathi text here...)"
-                  className="min-h-24 font-medium text-lg leading-relaxed"
-                  style={{ fontFamily: '"Noto Sans Devanagari", "Mangal", serif' }}
+                  placeholder="मराठी मजकूर येथे टाइप करा..."
+                  className="min-h-24 font-devanagari text-lg leading-relaxed rounded-2xl border-border focus:border-primary resize-none"
                 />
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Step 4: Export to Excel */}
-          {extractedText && (
-            <Card className="shadow-card transition-smooth hover:shadow-elegant">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Download className="w-5 h-5 text-primary" />
-                  Export to Excel
-                </CardTitle>
-                <CardDescription>
-                  Download the Marathi text {translationResult ? 'with translation and word meanings ' : ''}as an Excel file
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button
-                  onClick={exportToExcel}
-                  className="w-full bg-gradient-primary hover:opacity-90 transition-smooth"
-                  size="lg"
-                >
-                  <Download className="w-4 h-4 mr-2" />
-                  Download Excel File
-                </Button>
               </CardContent>
             </Card>
           )}
