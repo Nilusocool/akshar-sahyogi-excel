@@ -1,17 +1,17 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Canvas as FabricCanvas, Image as FabricImage, IText, Rect } from 'fabric';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { 
   Download, 
   Loader2, 
-  RotateCcw, 
-  Type, 
-  Trash2, 
   Save,
-  ZoomIn,
-  ZoomOut,
-  Move
+  X,
+  Pencil,
+  Copy,
+  Trash2,
+  MousePointer2,
+  RefreshCw
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
@@ -24,7 +24,8 @@ interface TextRegion {
   width: number;
   height: number;
   fontSize: number;
-  fontFamily: string;
+  fontStyle: string;
+  color: string;
 }
 
 interface ImageTextEditorProps {
@@ -34,73 +35,39 @@ interface ImageTextEditorProps {
 }
 
 const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, onSave }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [fabricCanvas, setFabricCanvas] = useState<FabricCanvas | null>(null);
   const [isDetecting, setIsDetecting] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [textRegions, setTextRegions] = useState<TextRegion[]>([]);
-  const [originalImage, setOriginalImage] = useState<FabricImage | null>(null);
-  const [zoom, setZoom] = useState(1);
+  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
+  const [editingRegion, setEditingRegion] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [imageSize, setImageSize] = useState({ width: 0, height: 0 });
+  const [scale, setScale] = useState(1);
+  const [characterCount, setCharacterCount] = useState(0);
   const { toast } = useToast();
 
-  // Initialize canvas
+  // Load image and get dimensions
   useEffect(() => {
-    if (!canvasRef.current || !containerRef.current) return;
-
-    const container = containerRef.current;
-    const canvas = new FabricCanvas(canvasRef.current, {
-      width: container.clientWidth,
-      height: 500,
-      backgroundColor: '#f8f9fa',
-      selection: true,
-    });
-
-    setFabricCanvas(canvas);
-
-    // Load the image
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const fabricImg = new FabricImage(img, {
-        selectable: false,
-        evented: false,
-      });
-
-      // Scale image to fit canvas
-      const scale = Math.min(
-        (container.clientWidth - 40) / img.width,
-        450 / img.height
-      );
-      fabricImg.scale(scale);
-      fabricImg.set({
-        left: (container.clientWidth - img.width * scale) / 2,
-        top: (500 - img.height * scale) / 2,
-      });
-
-      canvas.add(fabricImg);
-      canvas.sendObjectToBack(fabricImg);
-      setOriginalImage(fabricImg);
-      canvas.renderAll();
+      const containerWidth = containerRef.current?.clientWidth || 400;
+      const maxHeight = 500;
+      const imgScale = Math.min(containerWidth / img.width, maxHeight / img.height, 1);
+      setScale(imgScale);
+      setImageSize({ width: img.width, height: img.height });
     };
     img.src = imageUrl;
-
-    return () => {
-      canvas.dispose();
-    };
   }, [imageUrl]);
 
-  // Detect text regions using AI
+  // Detect text regions
   const detectTextRegions = async () => {
-    if (!fabricCanvas || !originalImage) return;
-
     setIsDetecting(true);
     try {
-      // Get image as base64
-      const dataUrl = imageUrl;
-
       const { data, error } = await supabase.functions.invoke('marathi-ocr', {
         body: { 
-          imageBase64: dataUrl,
+          imageBase64: imageUrl,
           action: 'detect-regions'
         }
       });
@@ -110,56 +77,20 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
 
       const regions: TextRegion[] = data.regions || [];
       setTextRegions(regions);
-
-      // Add text boxes to canvas for each region
-      const imgScale = originalImage.scaleX || 1;
-      const imgLeft = originalImage.left || 0;
-      const imgTop = originalImage.top || 0;
-
-      regions.forEach((region) => {
-        // Create a white background rectangle to cover original text
-        const bgRect = new Rect({
-          left: imgLeft + region.x * imgScale,
-          top: imgTop + region.y * imgScale,
-          width: region.width * imgScale,
-          height: region.height * imgScale,
-          fill: '#ffffff',
-          selectable: false,
-          evented: false,
-          opacity: 0.95,
-        });
-        fabricCanvas.add(bgRect);
-
-        // Create editable text
-        const textBox = new IText(region.text, {
-          left: imgLeft + region.x * imgScale + 4,
-          top: imgTop + region.y * imgScale + 2,
-          fontSize: Math.max(12, region.fontSize * imgScale * 0.8),
-          fontFamily: 'Noto Sans Devanagari, sans-serif',
-          fill: '#000000',
-          editable: true,
-          selectable: true,
-          width: region.width * imgScale - 8,
-        });
-
-        // Store region info
-        (textBox as any).regionId = region.id;
-        (textBox as any).bgRect = bgRect;
-
-        fabricCanvas.add(textBox);
-      });
-
-      fabricCanvas.renderAll();
+      
+      // Calculate total characters
+      const totalChars = regions.reduce((sum, r) => sum + r.text.length, 0);
+      setCharacterCount(totalChars);
       
       toast({
         title: "Text detected",
-        description: `Found ${regions.length} text regions. Click to edit.`,
+        description: `Found ${regions.length} text regions. Tap to edit.`,
       });
     } catch (error) {
       console.error('Detection error:', error);
       toast({
         title: "Detection failed",
-        description: error instanceof Error ? error.message : "Could not detect text regions",
+        description: error instanceof Error ? error.message : "Could not detect text",
         variant: "destructive"
       });
     } finally {
@@ -167,226 +98,312 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
     }
   };
 
-  // Add manual text box
-  const addTextBox = () => {
-    if (!fabricCanvas) return;
-
-    const textBox = new IText('Click to edit', {
-      left: 100,
-      top: 100,
-      fontSize: 24,
-      fontFamily: 'Noto Sans Devanagari, sans-serif',
-      fill: '#000000',
-      editable: true,
-      selectable: true,
-    });
-
-    fabricCanvas.add(textBox);
-    fabricCanvas.setActiveObject(textBox);
-    fabricCanvas.renderAll();
-  };
-
-  // Delete selected object
-  const deleteSelected = () => {
-    if (!fabricCanvas) return;
-    
-    const active = fabricCanvas.getActiveObject();
-    if (active) {
-      // Also remove associated background rect if exists
-      const bgRect = (active as any).bgRect;
-      if (bgRect) {
-        fabricCanvas.remove(bgRect);
-      }
-      fabricCanvas.remove(active);
-      fabricCanvas.renderAll();
+  // Auto-detect on mount
+  useEffect(() => {
+    if (imageUrl && imageSize.width > 0) {
+      detectTextRegions();
     }
+  }, [imageUrl, imageSize.width]);
+
+  // Handle region click
+  const handleRegionClick = (region: TextRegion, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedRegion(region.id);
+    setContextMenuPos({ x: e.clientX, y: e.clientY });
   };
 
-  // Reset canvas
-  const resetCanvas = () => {
-    if (!fabricCanvas || !originalImage) return;
-
-    // Remove all objects except the original image
-    const objects = fabricCanvas.getObjects();
-    objects.forEach(obj => {
-      if (obj !== originalImage) {
-        fabricCanvas.remove(obj);
-      }
-    });
-    
-    setTextRegions([]);
-    fabricCanvas.renderAll();
-    
-    toast({
-      title: "Canvas reset",
-      description: "All edits have been removed",
-    });
+  // Close context menu
+  const closeContextMenu = () => {
+    setContextMenuPos(null);
   };
 
-  // Zoom controls
-  const handleZoom = (direction: 'in' | 'out') => {
-    if (!fabricCanvas) return;
-    
-    const newZoom = direction === 'in' ? Math.min(zoom * 1.2, 3) : Math.max(zoom / 1.2, 0.5);
-    setZoom(newZoom);
-    fabricCanvas.setZoom(newZoom);
-    fabricCanvas.renderAll();
+  // Start editing
+  const startEditing = () => {
+    const region = textRegions.find(r => r.id === selectedRegion);
+    if (region) {
+      setEditText(region.text);
+      setEditingRegion(region.id);
+    }
+    closeContextMenu();
   };
 
-  // Save edited image
-  const saveImage = useCallback(() => {
-    if (!fabricCanvas || !originalImage) return;
+  // Save edit
+  const saveEdit = () => {
+    if (editingRegion) {
+      setTextRegions(prev => prev.map(r => 
+        r.id === editingRegion ? { ...r, text: editText } : r
+      ));
+      
+      // Update character count
+      const totalChars = textRegions.reduce((sum, r) => 
+        r.id === editingRegion ? sum + editText.length : sum + r.text.length, 0
+      );
+      setCharacterCount(totalChars);
+    }
+    setEditingRegion(null);
+    setSelectedRegion(null);
+  };
 
+  // Copy text
+  const copyText = async () => {
+    const region = textRegions.find(r => r.id === selectedRegion);
+    if (region) {
+      await navigator.clipboard.writeText(region.text);
+      toast({ title: "Copied!", description: "Text copied to clipboard" });
+    }
+    closeContextMenu();
+  };
+
+  // Delete region
+  const deleteRegion = () => {
+    setTextRegions(prev => prev.filter(r => r.id !== selectedRegion));
+    setSelectedRegion(null);
+    closeContextMenu();
+  };
+
+  // Generate edited image using AI
+  const generateEditedImage = async () => {
+    setIsGenerating(true);
     try {
-      // Temporarily hide selection
-      fabricCanvas.discardActiveObject();
-      fabricCanvas.renderAll();
+      // Create a description of all text changes
+      const textEdits = textRegions.map(r => ({
+        originalPosition: { x: r.x, y: r.y },
+        text: r.text,
+        style: r.fontStyle,
+        fontSize: r.fontSize
+      }));
 
-      // Export as data URL
-      const dataUrl = fabricCanvas.toDataURL({
-        format: 'png',
-        quality: 1,
-        multiplier: 1 / zoom,
+      const { data, error } = await supabase.functions.invoke('marathi-ocr', {
+        body: { 
+          imageBase64: imageUrl,
+          action: 'edit-image',
+          textEdits: textEdits
+        }
       });
 
-      onSave(dataUrl);
+      if (error) throw new Error(error.message);
+      if (!data.success) throw new Error(data.error);
+
+      onSave(data.imageUrl);
       
       toast({
         title: "Image saved",
-        description: "Your edited image is ready",
+        description: "Text has been updated on the image",
       });
     } catch (error) {
+      console.error('Generation error:', error);
       toast({
-        title: "Save failed",
-        description: "Could not save the edited image",
+        title: "Failed to generate",
+        description: error instanceof Error ? error.message : "Could not update image",
         variant: "destructive"
       });
+    } finally {
+      setIsGenerating(false);
     }
-  }, [fabricCanvas, originalImage, zoom, onSave, toast]);
+  };
 
-  // Download image
+  // Download current view
   const downloadImage = () => {
-    if (!fabricCanvas) return;
-
-    fabricCanvas.discardActiveObject();
-    fabricCanvas.renderAll();
-
-    const dataUrl = fabricCanvas.toDataURL({
-      format: 'png',
-      quality: 1,
-      multiplier: 1 / zoom,
-    });
-
     const link = document.createElement('a');
-    link.download = `edited-marathi-${Date.now()}.png`;
-    link.href = dataUrl;
+    link.download = `edited-${Date.now()}.png`;
+    link.href = imageUrl;
     link.click();
-
-    toast({
-      title: "Image downloaded",
-      description: "Check your downloads folder",
-    });
+    toast({ title: "Downloaded", description: "Check your downloads folder" });
   };
 
   return (
     <Card className="card-premium rounded-3xl overflow-hidden border-0">
-      <CardContent className="p-6 space-y-4">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={detectTextRegions}
-              disabled={isDetecting}
-              className="rounded-xl gap-2 bg-gradient-primary"
-            >
-              {isDetecting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Type className="w-4 h-4" />
-              )}
-              {isDetecting ? 'Detecting...' : 'Detect Text'}
-            </Button>
-            
-            <Button
-              onClick={addTextBox}
-              variant="outline"
-              className="rounded-xl gap-2"
-            >
-              <Type className="w-4 h-4" />
-              Add Text
-            </Button>
-
-            <Button
-              onClick={deleteSelected}
-              variant="outline"
-              className="rounded-xl gap-2"
-            >
-              <Trash2 className="w-4 h-4" />
-            </Button>
-
-            <Button
-              onClick={resetCanvas}
-              variant="outline"
-              className="rounded-xl gap-2"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </Button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => handleZoom('out')}
-              variant="outline"
-              size="icon"
-              className="rounded-xl"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </Button>
-            <span className="text-sm text-muted-foreground min-w-12 text-center">
-              {Math.round(zoom * 100)}%
-            </span>
-            <Button
-              onClick={() => handleZoom('in')}
-              variant="outline"
-              size="icon"
-              className="rounded-xl"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </Button>
-          </div>
+      <CardContent className="p-0">
+        {/* Header */}
+        <div className="flex items-center justify-between p-4 border-b border-border bg-muted/30">
+          <button onClick={onClose} className="p-2 hover:bg-muted rounded-xl transition-colors">
+            <X className="w-5 h-5 text-foreground" />
+          </button>
+          <span className="text-sm text-primary font-medium">Tap text or image to edit.</span>
+          <span className="text-sm text-muted-foreground">{characterCount} characters</span>
         </div>
 
-        {/* Canvas Container */}
+        {/* Toolbar */}
+        <div className="flex items-center justify-end gap-2 p-3 border-b border-border">
+          <Button
+            onClick={detectTextRegions}
+            disabled={isDetecting}
+            variant="outline"
+            size="sm"
+            className="rounded-xl gap-2"
+          >
+            {isDetecting ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            Re-detect
+          </Button>
+          <Button
+            onClick={generateEditedImage}
+            disabled={isGenerating}
+            className="rounded-xl gap-2 bg-gradient-primary"
+            size="sm"
+          >
+            {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            Save
+          </Button>
+        </div>
+
+        {/* Image Container */}
         <div 
           ref={containerRef}
-          className="relative border border-border rounded-2xl overflow-hidden bg-muted/50"
-          style={{ minHeight: '500px' }}
+          className="relative bg-muted/80 overflow-auto"
+          style={{ maxHeight: '60vh' }}
+          onClick={() => {
+            closeContextMenu();
+            if (!editingRegion) setSelectedRegion(null);
+          }}
         >
-          <canvas ref={canvasRef} />
-          
-          {isDetecting && (
-            <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center">
-              <div className="text-center">
-                <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">Detecting text regions with AI...</p>
+          {/* Image */}
+          <div 
+            className="relative mx-auto"
+            style={{ 
+              width: imageSize.width * scale,
+              height: imageSize.height * scale
+            }}
+          >
+            <img
+              src={imageUrl}
+              alt="Document"
+              className="w-full h-full object-contain"
+              draggable={false}
+            />
+
+            {/* Text Region Overlays */}
+            {textRegions.map((region) => (
+              <div
+                key={region.id}
+                className={`absolute cursor-pointer transition-all duration-200 ${
+                  selectedRegion === region.id 
+                    ? 'ring-2 ring-primary ring-offset-2 bg-primary/10' 
+                    : 'hover:bg-primary/5'
+                }`}
+                style={{
+                  left: region.x * scale,
+                  top: region.y * scale,
+                  width: region.width * scale,
+                  height: region.height * scale,
+                  minHeight: 20,
+                }}
+                onClick={(e) => handleRegionClick(region, e)}
+              >
+                {/* Selection handles */}
+                {selectedRegion === region.id && (
+                  <>
+                    <div className="absolute -top-1.5 -left-1.5 w-3 h-3 bg-primary rounded-full" />
+                    <div className="absolute -top-1.5 -right-1.5 w-3 h-3 bg-primary rounded-full" />
+                    <div className="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-primary rounded-full" />
+                    <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-primary rounded-full" />
+                  </>
+                )}
+
+                {/* Inline editor */}
+                {editingRegion === region.id && (
+                  <div 
+                    className="absolute inset-0 bg-white z-10"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <textarea
+                      value={editText}
+                      onChange={(e) => setEditText(e.target.value)}
+                      onBlur={saveEdit}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          saveEdit();
+                        }
+                        if (e.key === 'Escape') {
+                          setEditingRegion(null);
+                          setSelectedRegion(null);
+                        }
+                      }}
+                      autoFocus
+                      className="w-full h-full p-1 border-none outline-none resize-none bg-white text-black"
+                      style={{
+                        fontSize: Math.max(12, region.fontSize * scale * 0.8),
+                        fontFamily: region.fontStyle === 'serif' ? 'serif' : 'sans-serif',
+                        lineHeight: 1.2,
+                      }}
+                    />
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            ))}
+
+            {/* Loading overlay */}
+            {(isDetecting || isGenerating) && (
+              <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center">
+                <div className="text-center">
+                  <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-2" />
+                  <p className="text-sm text-muted-foreground">
+                    {isDetecting ? 'Detecting text...' : 'Generating image...'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Instructions */}
-        <div className="p-4 bg-muted rounded-2xl">
-          <h4 className="font-medium text-foreground mb-2">How to edit:</h4>
-          <ul className="text-sm text-muted-foreground space-y-1">
-            <li>• Click "Detect Text" to find and make text editable</li>
-            <li>• Double-click any text box to edit it</li>
-            <li>• Drag text boxes to reposition them</li>
-            <li>• Use "Add Text" to insert new text anywhere</li>
-          </ul>
-        </div>
+        {/* Context Menu */}
+        {contextMenuPos && selectedRegion && (
+          <div
+            className="fixed z-50 bg-card border border-border rounded-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            style={{
+              left: Math.min(contextMenuPos.x, window.innerWidth - 160),
+              top: Math.min(contextMenuPos.y, window.innerHeight - 200),
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={startEditing}
+              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted transition-colors text-left"
+            >
+              <Pencil className="w-5 h-5 text-muted-foreground" />
+              <span className="font-medium">Edit</span>
+            </button>
+            <button
+              onClick={copyText}
+              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted transition-colors text-left"
+            >
+              <Copy className="w-5 h-5 text-muted-foreground" />
+              <span className="font-medium">Copy</span>
+            </button>
+            <button
+              onClick={deleteRegion}
+              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted transition-colors text-left"
+            >
+              <Trash2 className="w-5 h-5 text-muted-foreground" />
+              <span className="font-medium">Delete</span>
+            </button>
+            <button
+              onClick={() => {
+                setTextRegions(prev => prev.map(r => ({ ...r })));
+                setSelectedRegion(null);
+                closeContextMenu();
+              }}
+              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted transition-colors text-left"
+            >
+              <MousePointer2 className="w-5 h-5 text-muted-foreground" />
+              <span className="font-medium">Select All</span>
+            </button>
+          </div>
+        )}
 
-        {/* Action Buttons */}
-        <div className="flex gap-3">
+        {/* Footer with instructions */}
+        {textRegions.length === 0 && !isDetecting && (
+          <div className="p-6 text-center">
+            <p className="text-muted-foreground mb-4">No text detected yet</p>
+            <Button onClick={detectTextRegions} className="rounded-xl gap-2">
+              <MousePointer2 className="w-4 h-4" />
+              Detect Text Regions
+            </Button>
+          </div>
+        )}
+
+        {/* Action buttons */}
+        <div className="flex gap-3 p-4 border-t border-border">
           <Button
             onClick={onClose}
             variant="outline"
@@ -400,13 +417,13 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
             className="h-12 rounded-xl gap-2"
           >
             <Download className="w-4 h-4" />
-            Download
           </Button>
           <Button
-            onClick={saveImage}
+            onClick={generateEditedImage}
+            disabled={isGenerating}
             className="flex-1 h-12 rounded-xl bg-gradient-primary gap-2"
           >
-            <Save className="w-4 h-4" />
+            {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             Save Changes
           </Button>
         </div>
