@@ -17,11 +17,13 @@ import {
   Sparkles,
   Check,
   ImageIcon,
-  Wand2
+  Wand2,
+  Pencil
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { supabase } from '@/integrations/supabase/client';
+import ImageTextEditor from './ImageTextEditor';
 
 interface OCRStep {
   id: number;
@@ -44,6 +46,8 @@ const MarathiOCR = () => {
   const [isTranslating, setIsTranslating] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [showTranslation, setShowTranslation] = useState(false);
+  const [showImageEditor, setShowImageEditor] = useState(false);
+  const [editedImageUrl, setEditedImageUrl] = useState<string | null>(null);
   const { toast } = useToast();
 
   const [steps, setSteps] = useState<OCRStep[]>([
@@ -437,17 +441,28 @@ const MarathiOCR = () => {
                   </label>
 
                   {previewUrl && (
-                    <div className="mt-4 relative rounded-2xl overflow-hidden border border-border">
-                      <img
-                        src={previewUrl}
-                        alt="Uploaded image"
-                        className="w-full max-h-64 object-contain bg-muted/50"
-                      />
-                      <div className="absolute top-3 right-3">
-                        <span className="px-3 py-1 rounded-full bg-success text-success-foreground text-xs font-medium">
-                          Ready
-                        </span>
+                    <div className="mt-4 space-y-3">
+                      <div className="relative rounded-2xl overflow-hidden border border-border">
+                        <img
+                          src={editedImageUrl || previewUrl}
+                          alt="Uploaded image"
+                          className="w-full max-h-64 object-contain bg-muted/50"
+                        />
+                        <div className="absolute top-3 right-3">
+                          <span className="px-3 py-1 rounded-full bg-success text-success-foreground text-xs font-medium">
+                            {editedImageUrl ? 'Edited' : 'Ready'}
+                          </span>
+                        </div>
                       </div>
+                      
+                      <Button
+                        onClick={() => setShowImageEditor(true)}
+                        variant="outline"
+                        className="w-full rounded-xl gap-2"
+                      >
+                        <Pencil className="w-4 h-4" />
+                        Edit Image Text
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -455,8 +470,24 @@ const MarathiOCR = () => {
             </CardContent>
           </Card>
 
+          {/* Image Editor */}
+          {showImageEditor && previewUrl && (
+            <ImageTextEditor
+              imageUrl={previewUrl}
+              onClose={() => setShowImageEditor(false)}
+              onSave={(newImageUrl) => {
+                setEditedImageUrl(newImageUrl);
+                setShowImageEditor(false);
+                toast({
+                  title: "Image updated",
+                  description: "Your edited image has been saved",
+                });
+              }}
+            />
+          )}
+
           {/* OCR Button */}
-          {selectedFile && !extractedText && (
+          {selectedFile && !extractedText && !showImageEditor && (
             <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up" style={{ animationDelay: '0.3s' }}>
               <CardContent className="p-6">
                 <Button

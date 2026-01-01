@@ -60,6 +60,60 @@ Important: Return ONLY the Marathi text content. Do not add any explanations, he
           ]
         }
       ];
+    } else if (action === "detect-regions") {
+      if (!imageBase64) {
+        throw new Error("Image is required for text detection");
+      }
+      // Detect text regions with bounding boxes
+      messages = [
+        {
+          role: "system",
+          content: `You are an expert OCR system that detects text regions in images with Marathi text.
+Your task is to:
+1. Identify all text regions/blocks in the image
+2. For each text block, estimate its position and size
+3. Return a JSON array with text regions
+
+Return ONLY valid JSON in this exact format:
+{
+  "regions": [
+    {
+      "id": "region_1",
+      "text": "मराठी text content here",
+      "x": 10,
+      "y": 20,
+      "width": 200,
+      "height": 30,
+      "fontSize": 16,
+      "fontFamily": "serif"
+    }
+  ]
+}
+
+Guidelines:
+- x, y are pixel coordinates from top-left of image
+- width, height are approximate dimensions of the text block
+- fontSize is estimated font size in pixels
+- fontFamily is either "serif" or "sans-serif" based on the text style
+- Include ALL visible text regions
+- Return ONLY the JSON, no other text`
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Detect all text regions in this image. Return JSON with position, size, and content of each text block."
+            },
+            {
+              type: "image_url",
+              image_url: {
+                url: imageBase64
+              }
+            }
+          ]
+        }
+      ];
     } else if (action === "translate") {
       if (!text) {
         throw new Error("Text is required for translation");
@@ -92,7 +146,7 @@ Rules:
         }
       ];
     } else {
-      throw new Error("Invalid action. Use 'ocr' or 'translate'");
+      throw new Error("Invalid action. Use 'ocr', 'translate', or 'detect-regions'");
     }
 
     console.log("Calling Lovable AI Gateway with model: google/gemini-2.5-flash");
@@ -139,6 +193,31 @@ Rules:
     }
 
     console.log(`${action} completed successfully. Result length: ${result.length} characters`);
+
+    // Parse regions for detect-regions action
+    if (action === "detect-regions") {
+      try {
+        const parsed = JSON.parse(result.trim());
+        return new Response(
+          JSON.stringify({ 
+            success: true, 
+            regions: parsed.regions || [],
+            action: action 
+          }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      } catch (parseError) {
+        console.error("Failed to parse regions JSON:", parseError);
+        return new Response(
+          JSON.stringify({ 
+            success: true, 
+            regions: [],
+            action: action 
+          }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
 
     return new Response(
       JSON.stringify({ 
