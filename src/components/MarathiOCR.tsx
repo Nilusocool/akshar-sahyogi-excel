@@ -296,72 +296,73 @@ const MarathiOCR = () => {
     }
 
     try {
-      // Create workbook
       const wb = XLSX.utils.book_new();
       
       // Parse text into rows
       const textRows = parseTextToRows(extractedText);
       
-      // Create main data sheet with proper structure
-      const mainData: (string | number)[][] = [];
+      // Build worksheet data with proper structure
+      const wsData: string[][] = [];
       
-      // Title row
-      mainData.push(['MARATHI OCR EXPORT']);
-      mainData.push([`Generated: ${new Date().toLocaleString()}`]);
-      mainData.push([]);
+      // Header row
+      wsData.push(['S.No.', 'Extracted Marathi Text']);
       
-      // Marathi text section header
-      mainData.push(['S.No.', 'Extracted Marathi Text', '', '']);
-      
-      // Add each line of Marathi text
+      // Add each line as a separate row with serial number
       textRows.forEach((line, index) => {
-        mainData.push([index + 1, line, '', '']);
+        wsData.push([(index + 1).toString(), line]);
       });
       
-      // Add translation section if available
+      // Add empty row
+      wsData.push(['', '']);
+      
+      // Add translation if available
       if (translationResult?.translation) {
-        mainData.push([]);
-        mainData.push(['S.No.', 'English Translation', '', '']);
+        wsData.push(['', '']);
+        wsData.push(['S.No.', 'English Translation']);
         
         const translationRows = parseTextToRows(translationResult.translation);
         translationRows.forEach((line, index) => {
-          mainData.push([index + 1, line, '', '']);
+          wsData.push([(index + 1).toString(), line]);
         });
         
-        // Add word meanings section
-        if (translationResult.wordMeanings && translationResult.wordMeanings.length > 0) {
-          mainData.push([]);
-          mainData.push(['S.No.', 'Marathi Word', 'English Meaning', '']);
+        // Add word meanings table
+        if (translationResult.wordMeanings.length > 0) {
+          wsData.push(['', '']);
+          wsData.push(['', '']);
+          wsData.push(['S.No.', 'Marathi Word', 'English Meaning']);
           
           translationResult.wordMeanings.forEach((item, index) => {
-            mainData.push([index + 1, item.word, item.meaning, '']);
+            wsData.push([(index + 1).toString(), item.word, item.meaning]);
           });
         }
       }
       
-      // Create worksheet from array
-      const ws = XLSX.utils.aoa_to_sheet(mainData);
+      // Add metadata
+      wsData.push(['', '']);
+      wsData.push(['Generated on:', new Date().toLocaleString()]);
+      
+      // Create worksheet
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
       
       // Set column widths
       ws['!cols'] = [
-        { wch: 8 },   // S.No.
-        { wch: 50 },  // Main text
-        { wch: 40 },  // Translation/Meaning
-        { wch: 10 }   // Buffer
+        { wch: 8 },   // S.No. column
+        { wch: 60 },  // Text column
+        { wch: 40 }   // Meaning column (if present)
       ];
       
-      // Merge title cell
-      ws['!merges'] = [
-        { s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }, // Merge title
-        { s: { r: 1, c: 0 }, e: { r: 1, c: 2 } }  // Merge date
-      ];
+      // Add worksheet to workbook
+      XLSX.utils.book_append_sheet(wb, ws, 'Marathi OCR Data');
       
-      // Add to workbook
-      XLSX.utils.book_append_sheet(wb, ws, 'OCR Data');
+      // Generate Excel file
+      const excelBuffer = XLSX.write(wb, { 
+        bookType: 'xlsx', 
+        type: 'array'
+      });
       
-      // Write and save
-      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const blob = new Blob([excelBuffer], { 
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
+      });
       
       const fileName = `marathi-ocr-${new Date().toISOString().split('T')[0]}.xlsx`;
       saveAs(blob, fileName);
@@ -376,7 +377,7 @@ const MarathiOCR = () => {
       console.error('Excel export error:', error);
       toast({
         title: "Export failed",
-        description: "Could not create Excel file",
+        description: "Failed to create Excel file.",
         variant: "destructive"
       });
     }
@@ -400,148 +401,103 @@ const MarathiOCR = () => {
       });
 
       const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 15;
-      const contentWidth = pageWidth - margin * 2;
-      let y = margin;
+      const margin = 20;
+      const maxWidth = pageWidth - (margin * 2);
+      let yPosition = margin;
 
-      const checkPageBreak = (requiredHeight: number) => {
-        if (y + requiredHeight > pageHeight - margin) {
-          pdf.addPage();
-          y = margin;
-          return true;
-        }
-        return false;
-      };
-
-      // Header
-      pdf.setFillColor(79, 70, 229); // Primary color
-      pdf.rect(0, 0, pageWidth, 40, 'F');
-      
-      pdf.setTextColor(255, 255, 255);
-      pdf.setFontSize(20);
+      // Title
+      pdf.setFontSize(18);
       pdf.setFont('helvetica', 'bold');
-      pdf.text('MARATHI OCR REPORT', pageWidth / 2, 18, { align: 'center' });
-      
+      pdf.text('Marathi OCR Export', margin, yPosition);
+      yPosition += 12;
+
+      // Date
       pdf.setFontSize(10);
       pdf.setFont('helvetica', 'normal');
-      pdf.text(`Generated: ${new Date().toLocaleString()}`, pageWidth / 2, 30, { align: 'center' });
-      
-      y = 50;
-      pdf.setTextColor(0, 0, 0);
+      pdf.text(`Generated: ${new Date().toLocaleString()}`, margin, yPosition);
+      yPosition += 15;
 
-      // Table drawing helper
-      const drawTable = (headers: string[], rows: string[][], startY: number): number => {
-        const colWidths = headers.length === 2 
-          ? [15, contentWidth - 15] 
-          : [15, (contentWidth - 15) / 2, (contentWidth - 15) / 2];
-        const rowHeight = 8;
-        const cellPadding = 2;
-        let currentY = startY;
-
-        // Draw header
-        checkPageBreak(rowHeight + 5);
-        pdf.setFillColor(243, 244, 246);
-        pdf.rect(margin, currentY, contentWidth, rowHeight, 'F');
-        pdf.setDrawColor(209, 213, 219);
-        pdf.rect(margin, currentY, contentWidth, rowHeight, 'S');
-
-        pdf.setFontSize(9);
-        pdf.setFont('helvetica', 'bold');
-        let xOffset = margin;
-        headers.forEach((header, i) => {
-          pdf.text(header, xOffset + cellPadding, currentY + 5.5);
-          if (i < headers.length - 1) {
-            pdf.line(xOffset + colWidths[i], currentY, xOffset + colWidths[i], currentY + rowHeight);
-          }
-          xOffset += colWidths[i];
-        });
-        currentY += rowHeight;
-
-        // Draw rows
-        pdf.setFont('helvetica', 'normal');
-        rows.forEach((row) => {
-          // Calculate row height based on content
-          const maxLines = Math.max(...row.map((cell, i) => {
-            const cellWidth = colWidths[i] - cellPadding * 2;
-            const lines = pdf.splitTextToSize(cell || '', cellWidth);
-            return lines.length;
-          }));
-          const dynamicRowHeight = Math.max(rowHeight, maxLines * 4 + 4);
-
-          checkPageBreak(dynamicRowHeight);
-          
-          pdf.setDrawColor(229, 231, 235);
-          pdf.rect(margin, currentY, contentWidth, dynamicRowHeight, 'S');
-
-          xOffset = margin;
-          row.forEach((cell, i) => {
-            const cellWidth = colWidths[i] - cellPadding * 2;
-            const lines = pdf.splitTextToSize(cell || '', cellWidth);
-            pdf.text(lines, xOffset + cellPadding, currentY + 4);
-            if (i < row.length - 1) {
-              pdf.line(xOffset + colWidths[i], currentY, xOffset + colWidths[i], currentY + dynamicRowHeight);
-            }
-            xOffset += colWidths[i];
-          });
-          currentY += dynamicRowHeight;
-        });
-
-        return currentY;
-      };
-
-      // Section 1: Extracted Marathi Text
-      pdf.setFontSize(12);
+      // Extracted Text Section
+      pdf.setFontSize(14);
       pdf.setFont('helvetica', 'bold');
-      pdf.setTextColor(79, 70, 229);
-      pdf.text('EXTRACTED MARATHI TEXT', margin, y);
-      y += 6;
-      pdf.setTextColor(0, 0, 0);
+      pdf.text('Extracted Marathi Text:', margin, yPosition);
+      yPosition += 8;
 
+      // Parse and add text rows
+      pdf.setFontSize(11);
+      pdf.setFont('helvetica', 'normal');
+      
       const textRows = parseTextToRows(extractedText);
-      const marathiTableData = textRows.map((line, i) => [(i + 1).toString(), line]);
-      y = drawTable(['#', 'Marathi Text'], marathiTableData, y);
-      y += 10;
-
-      // Section 2: English Translation (if available)
-      if (translationResult?.translation) {
-        checkPageBreak(20);
-        pdf.setFontSize(12);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setTextColor(79, 70, 229);
-        pdf.text('ENGLISH TRANSLATION', margin, y);
-        y += 6;
-        pdf.setTextColor(0, 0, 0);
-
-        const translationRows = parseTextToRows(translationResult.translation);
-        const translationTableData = translationRows.map((line, i) => [(i + 1).toString(), line]);
-        y = drawTable(['#', 'Translation'], translationTableData, y);
-        y += 10;
-
-        // Section 3: Word Meanings (if available)
-        if (translationResult.wordMeanings && translationResult.wordMeanings.length > 0) {
-          checkPageBreak(20);
-          pdf.setFontSize(12);
-          pdf.setFont('helvetica', 'bold');
-          pdf.setTextColor(79, 70, 229);
-          pdf.text('WORD MEANINGS', margin, y);
-          y += 6;
-          pdf.setTextColor(0, 0, 0);
-
-          const meaningsTableData = translationResult.wordMeanings.map((item, i) => 
-            [(i + 1).toString(), item.word, item.meaning]
-          );
-          y = drawTable(['#', 'Marathi Word', 'English Meaning'], meaningsTableData, y);
+      textRows.forEach((line, index) => {
+        // Check if we need a new page
+        if (yPosition > 270) {
+          pdf.addPage();
+          yPosition = margin;
         }
-      }
+        
+        const lineText = `${index + 1}. ${line}`;
+        const splitText = pdf.splitTextToSize(lineText, maxWidth);
+        pdf.text(splitText, margin, yPosition);
+        yPosition += splitText.length * 6 + 2;
+      });
 
-      // Footer on all pages
-      const totalPages = pdf.getNumberOfPages();
-      for (let i = 1; i <= totalPages; i++) {
-        pdf.setPage(i);
-        pdf.setFontSize(8);
-        pdf.setTextColor(128, 128, 128);
-        pdf.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
+      // Add translation if available
+      if (translationResult?.translation) {
+        yPosition += 10;
+        
+        if (yPosition > 250) {
+          pdf.addPage();
+          yPosition = margin;
+        }
+
+        pdf.setFontSize(14);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text('English Translation:', margin, yPosition);
+        yPosition += 8;
+
+        pdf.setFontSize(11);
+        pdf.setFont('helvetica', 'normal');
+        
+        const translationRows = parseTextToRows(translationResult.translation);
+        translationRows.forEach((line, index) => {
+          if (yPosition > 270) {
+            pdf.addPage();
+            yPosition = margin;
+          }
+          
+          const lineText = `${index + 1}. ${line}`;
+          const splitText = pdf.splitTextToSize(lineText, maxWidth);
+          pdf.text(splitText, margin, yPosition);
+          yPosition += splitText.length * 6 + 2;
+        });
+
+        // Word meanings
+        if (translationResult.wordMeanings.length > 0) {
+          yPosition += 10;
+          
+          if (yPosition > 240) {
+            pdf.addPage();
+            yPosition = margin;
+          }
+
+          pdf.setFontSize(14);
+          pdf.setFont('helvetica', 'bold');
+          pdf.text('Word Meanings:', margin, yPosition);
+          yPosition += 8;
+
+          pdf.setFontSize(11);
+          pdf.setFont('helvetica', 'normal');
+          
+          translationResult.wordMeanings.forEach((item, index) => {
+            if (yPosition > 270) {
+              pdf.addPage();
+              yPosition = margin;
+            }
+            
+            pdf.text(`${index + 1}. ${item.word} → ${item.meaning}`, margin, yPosition);
+            yPosition += 7;
+          });
+        }
       }
 
       const fileName = `marathi-ocr-${new Date().toISOString().split('T')[0]}.pdf`;
@@ -557,7 +513,7 @@ const MarathiOCR = () => {
       console.error('PDF export error:', error);
       toast({
         title: "Export failed",
-        description: "Could not create PDF file",
+        description: "Failed to create PDF file.",
         variant: "destructive"
       });
     }
