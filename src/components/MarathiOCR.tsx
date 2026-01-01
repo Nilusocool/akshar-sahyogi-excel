@@ -13,16 +13,14 @@ import {
   Copy, 
   BookOpen, 
   ChevronDown, 
+  ChevronUp,
   Sparkles,
   Check,
   ImageIcon,
-  Wand2,
-  FileSpreadsheet,
-  FileDown
+  Wand2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
-import { jsPDF } from 'jspdf';
 import { supabase } from '@/integrations/supabase/client';
 
 interface OCRStep {
@@ -280,11 +278,6 @@ const MarathiOCR = () => {
     }
   };
 
-  // Parse extracted text into structured rows (split by lines)
-  const parseTextToRows = (text: string): string[] => {
-    return text.split('\n').filter(line => line.trim() !== '');
-  };
-
   const exportToExcel = () => {
     if (!extractedText.trim()) {
       toast({
@@ -298,73 +291,54 @@ const MarathiOCR = () => {
     try {
       const wb = XLSX.utils.book_new();
       
-      // Parse text into rows
-      const textRows = parseTextToRows(extractedText);
-      
-      // Build worksheet data with proper structure
-      const wsData: string[][] = [];
-      
-      // Header row
-      wsData.push(['S.No.', 'Extracted Marathi Text']);
-      
-      // Add each line as a separate row with serial number
-      textRows.forEach((line, index) => {
-        wsData.push([(index + 1).toString(), line]);
-      });
-      
-      // Add empty row
-      wsData.push(['', '']);
-      
-      // Add translation if available
+      const wsData: (string | undefined)[][] = [
+        ['Extracted Marathi Text'],
+        [extractedText],
+        [''],
+      ];
+
       if (translationResult?.translation) {
-        wsData.push(['', '']);
-        wsData.push(['S.No.', 'English Translation']);
+        wsData.push(['English Translation']);
+        wsData.push([translationResult.translation]);
+        wsData.push(['']);
         
-        const translationRows = parseTextToRows(translationResult.translation);
-        translationRows.forEach((line, index) => {
-          wsData.push([(index + 1).toString(), line]);
-        });
-        
-        // Add word meanings table
         if (translationResult.wordMeanings.length > 0) {
-          wsData.push(['', '']);
-          wsData.push(['', '']);
-          wsData.push(['S.No.', 'Marathi Word', 'English Meaning']);
-          
-          translationResult.wordMeanings.forEach((item, index) => {
-            wsData.push([(index + 1).toString(), item.word, item.meaning]);
+          wsData.push(['Word Meanings']);
+          wsData.push(['Marathi Word', 'English Meaning']);
+          translationResult.wordMeanings.forEach(({ word, meaning }) => {
+            wsData.push([word, meaning]);
           });
+          wsData.push(['']);
         }
       }
-      
-      // Add metadata
-      wsData.push(['', '']);
+
       wsData.push(['Generated on:', new Date().toLocaleString()]);
+      wsData.push(['Encoding: UTF-8']);
       
-      // Create worksheet
       const ws = XLSX.utils.aoa_to_sheet(wsData);
       
-      // Set column widths
       ws['!cols'] = [
-        { wch: 8 },   // S.No. column
-        { wch: 60 },  // Text column
-        { wch: 40 }   // Meaning column (if present)
+        { width: 80 },
+        { width: 40 }
       ];
       
-      // Add worksheet to workbook
-      XLSX.utils.book_append_sheet(wb, ws, 'Marathi OCR Data');
+      XLSX.utils.book_append_sheet(wb, ws, 'Marathi Text');
       
-      // Generate Excel file
       const excelBuffer = XLSX.write(wb, { 
         bookType: 'xlsx', 
-        type: 'array'
+        type: 'array',
+        compression: false,
+        Props: {
+          Author: "Marathi OCR App",
+          CreatedDate: new Date()
+        }
       });
       
       const blob = new Blob([excelBuffer], { 
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
       });
       
-      const fileName = `marathi-ocr-${new Date().toISOString().split('T')[0]}.xlsx`;
+      const fileName = `marathi-text-${Date.now()}.xlsx`;
       saveAs(blob, fileName);
       
       updateStepStatus(4, true);
@@ -374,146 +348,9 @@ const MarathiOCR = () => {
         description: fileName,
       });
     } catch (error) {
-      console.error('Excel export error:', error);
       toast({
         title: "Export failed",
         description: "Failed to create Excel file.",
-        variant: "destructive"
-      });
-    }
-  };
-
-  const exportToPDF = () => {
-    if (!extractedText.trim()) {
-      toast({
-        title: "No text to export",
-        description: "Please extract or enter some text first",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    try {
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-      });
-
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const margin = 20;
-      const maxWidth = pageWidth - (margin * 2);
-      let yPosition = margin;
-
-      // Title
-      pdf.setFontSize(18);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text('Marathi OCR Export', margin, yPosition);
-      yPosition += 12;
-
-      // Date
-      pdf.setFontSize(10);
-      pdf.setFont('helvetica', 'normal');
-      pdf.text(`Generated: ${new Date().toLocaleString()}`, margin, yPosition);
-      yPosition += 15;
-
-      // Extracted Text Section
-      pdf.setFontSize(14);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text('Extracted Marathi Text:', margin, yPosition);
-      yPosition += 8;
-
-      // Parse and add text rows
-      pdf.setFontSize(11);
-      pdf.setFont('helvetica', 'normal');
-      
-      const textRows = parseTextToRows(extractedText);
-      textRows.forEach((line, index) => {
-        // Check if we need a new page
-        if (yPosition > 270) {
-          pdf.addPage();
-          yPosition = margin;
-        }
-        
-        const lineText = `${index + 1}. ${line}`;
-        const splitText = pdf.splitTextToSize(lineText, maxWidth);
-        pdf.text(splitText, margin, yPosition);
-        yPosition += splitText.length * 6 + 2;
-      });
-
-      // Add translation if available
-      if (translationResult?.translation) {
-        yPosition += 10;
-        
-        if (yPosition > 250) {
-          pdf.addPage();
-          yPosition = margin;
-        }
-
-        pdf.setFontSize(14);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text('English Translation:', margin, yPosition);
-        yPosition += 8;
-
-        pdf.setFontSize(11);
-        pdf.setFont('helvetica', 'normal');
-        
-        const translationRows = parseTextToRows(translationResult.translation);
-        translationRows.forEach((line, index) => {
-          if (yPosition > 270) {
-            pdf.addPage();
-            yPosition = margin;
-          }
-          
-          const lineText = `${index + 1}. ${line}`;
-          const splitText = pdf.splitTextToSize(lineText, maxWidth);
-          pdf.text(splitText, margin, yPosition);
-          yPosition += splitText.length * 6 + 2;
-        });
-
-        // Word meanings
-        if (translationResult.wordMeanings.length > 0) {
-          yPosition += 10;
-          
-          if (yPosition > 240) {
-            pdf.addPage();
-            yPosition = margin;
-          }
-
-          pdf.setFontSize(14);
-          pdf.setFont('helvetica', 'bold');
-          pdf.text('Word Meanings:', margin, yPosition);
-          yPosition += 8;
-
-          pdf.setFontSize(11);
-          pdf.setFont('helvetica', 'normal');
-          
-          translationResult.wordMeanings.forEach((item, index) => {
-            if (yPosition > 270) {
-              pdf.addPage();
-              yPosition = margin;
-            }
-            
-            pdf.text(`${index + 1}. ${item.word} → ${item.meaning}`, margin, yPosition);
-            yPosition += 7;
-          });
-        }
-      }
-
-      const fileName = `marathi-ocr-${new Date().toISOString().split('T')[0]}.pdf`;
-      pdf.save(fileName);
-      
-      updateStepStatus(4, true);
-      
-      toast({
-        title: "PDF exported",
-        description: fileName,
-      });
-    } catch (error) {
-      console.error('PDF export error:', error);
-      toast({
-        title: "Export failed",
-        description: "Failed to create PDF file.",
         variant: "destructive"
       });
     }
@@ -538,9 +375,9 @@ const MarathiOCR = () => {
             </p>
           </div>
 
-          {/* Progress Steps */}
+          {/* Progress Steps - Horizontal Pills */}
           <div className="flex justify-center gap-3 mb-6 animate-fade-in" style={{ animationDelay: '0.1s' }}>
-            {steps.map((step) => (
+            {steps.map((step, index) => (
               <div 
                 key={step.id}
                 className={`
@@ -571,7 +408,7 @@ const MarathiOCR = () => {
         </div>
       </div>
 
-      {/* Main Content */}
+      {/* Main Content - Floating Cards */}
       <div className="max-w-4xl mx-auto px-4 -mt-8 pb-12">
         <div className="space-y-5">
           {/* Upload Section */}
@@ -656,7 +493,7 @@ const MarathiOCR = () => {
                       </div>
                       <div>
                         <h3 className="font-semibold text-foreground">Extracted Text</h3>
-                        <p className="text-xs text-muted-foreground">{extractedText.length} characters • {parseTextToRows(extractedText).length} lines</p>
+                        <p className="text-xs text-muted-foreground">{extractedText.length} characters</p>
                       </div>
                     </div>
                     <Button
@@ -724,6 +561,7 @@ const MarathiOCR = () => {
                         </Button>
                       ) : (
                         <div className="space-y-4">
+                          {/* Translation */}
                           <div className="p-4 bg-muted rounded-2xl">
                             <div className="flex items-center gap-2 mb-2">
                               <Languages className="w-4 h-4 text-muted-foreground" />
@@ -732,6 +570,7 @@ const MarathiOCR = () => {
                             <p className="text-foreground leading-relaxed">{translationResult.translation}</p>
                           </div>
 
+                          {/* Word Meanings */}
                           {translationResult.wordMeanings.length > 0 && (
                             <div className="p-4 bg-muted rounded-2xl">
                               <div className="flex items-center gap-2 mb-3">
@@ -775,37 +614,25 @@ const MarathiOCR = () => {
               {/* Export Section */}
               <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up">
                 <CardContent className="p-6">
-                  <div className="flex items-start gap-4 mb-5">
+                  <div className="flex items-start gap-4 mb-4">
                     <div className="w-10 h-10 rounded-xl bg-success/20 flex items-center justify-center">
                       <Download className="w-5 h-5 text-success" />
                     </div>
                     <div>
-                      <h3 className="font-semibold text-foreground">Export Data</h3>
+                      <h3 className="font-semibold text-foreground">Export to Excel</h3>
                       <p className="text-sm text-muted-foreground">
-                        Download as Excel or PDF {translationResult ? 'with translations' : ''}
+                        Download {translationResult ? 'with translations ' : ''}as .xlsx
                       </p>
                     </div>
                   </div>
-                  
-                  <div className="grid grid-cols-2 gap-3">
-                    <Button
-                      onClick={exportToExcel}
-                      className="h-14 rounded-2xl bg-gradient-primary hover:opacity-90 text-base font-semibold btn-glow"
-                      size="lg"
-                    >
-                      <FileSpreadsheet className="w-5 h-5 mr-2" />
-                      Excel (.xlsx)
-                    </Button>
-                    <Button
-                      onClick={exportToPDF}
-                      variant="outline"
-                      className="h-14 rounded-2xl text-base font-semibold border-2 hover:bg-muted"
-                      size="lg"
-                    >
-                      <FileDown className="w-5 h-5 mr-2" />
-                      PDF
-                    </Button>
-                  </div>
+                  <Button
+                    onClick={exportToExcel}
+                    className="w-full h-14 rounded-2xl bg-gradient-primary hover:opacity-90 text-lg font-semibold btn-glow"
+                    size="lg"
+                  >
+                    <Download className="w-5 h-5 mr-3" />
+                    Download Excel File
+                  </Button>
                 </CardContent>
               </Card>
             </>
