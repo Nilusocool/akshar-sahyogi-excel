@@ -46,28 +46,69 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
   const [imageSize, setImageSize] = useState({ width: 0, height: 0 });
   const [scale, setScale] = useState(1);
   const [characterCount, setCharacterCount] = useState(0);
+  const [imageBase64, setImageBase64] = useState<string>('');
   const { toast } = useToast();
+
+  // Convert blob URL to base64
+  const convertToBase64 = (url: string): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          const base64 = canvas.toDataURL('image/jpeg', 0.9);
+          resolve(base64);
+        } else {
+          reject(new Error('Could not get canvas context'));
+        }
+      };
+      img.onerror = () => reject(new Error('Could not load image'));
+      img.src = url;
+    });
+  };
 
   // Load image and get dimensions
   useEffect(() => {
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       const containerWidth = containerRef.current?.clientWidth || 400;
       const maxHeight = 500;
       const imgScale = Math.min(containerWidth / img.width, maxHeight / img.height, 1);
       setScale(imgScale);
       setImageSize({ width: img.width, height: img.height });
+      
+      // Convert to base64 for API calls
+      try {
+        const base64 = await convertToBase64(imageUrl);
+        setImageBase64(base64);
+      } catch (error) {
+        console.error('Failed to convert image to base64:', error);
+      }
     };
     img.src = imageUrl;
   }, [imageUrl]);
 
   // Detect text regions
   const detectTextRegions = async () => {
+    if (!imageBase64) {
+      toast({
+        title: "Please wait",
+        description: "Image is still loading...",
+        variant: "destructive"
+      });
+      return;
+    }
+    
     setIsDetecting(true);
     try {
       const { data, error } = await supabase.functions.invoke('marathi-ocr', {
         body: { 
-          imageBase64: imageUrl,
+          imageBase64: imageBase64,
           action: 'detect-regions'
         }
       });
@@ -98,12 +139,12 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
     }
   };
 
-  // Auto-detect on mount
+  // Auto-detect when base64 is ready
   useEffect(() => {
-    if (imageUrl && imageSize.width > 0) {
+    if (imageBase64 && imageSize.width > 0) {
       detectTextRegions();
     }
-  }, [imageUrl, imageSize.width]);
+  }, [imageBase64, imageSize.width]);
 
   // Handle region click
   const handleRegionClick = (region: TextRegion, e: React.MouseEvent) => {
@@ -163,6 +204,15 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
 
   // Generate edited image using AI
   const generateEditedImage = async () => {
+    if (!imageBase64) {
+      toast({
+        title: "Please wait",
+        description: "Image is still loading...",
+        variant: "destructive"
+      });
+      return;
+    }
+    
     setIsGenerating(true);
     try {
       // Create a description of all text changes
@@ -175,7 +225,7 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
 
       const { data, error } = await supabase.functions.invoke('marathi-ocr', {
         body: { 
-          imageBase64: imageUrl,
+          imageBase64: imageBase64,
           action: 'edit-image',
           textEdits: textEdits
         }
