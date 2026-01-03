@@ -295,20 +295,56 @@ Rules:
     // Parse regions for detect-regions action
     if (action === "detect-regions") {
       try {
-        const parsed = JSON.parse(result.trim());
+        // Strip markdown code blocks if present (```json ... ```)
+        let cleanResult = result.trim();
+        if (cleanResult.startsWith("```")) {
+          // Remove opening ```json or ``` and closing ```
+          cleanResult = cleanResult.replace(/^```(?:json)?\s*\n?/i, "").replace(/\n?```\s*$/i, "");
+        }
+        
+        console.log("Cleaned JSON for parsing:", cleanResult.substring(0, 200) + "...");
+        
+        const parsed = JSON.parse(cleanResult);
+        const regions = parsed.regions || [];
+        
+        console.log(`Parsed ${regions.length} text regions`);
+        
         return new Response(
           JSON.stringify({ 
             success: true, 
-            regions: parsed.regions || [],
+            regions: regions,
             action: action 
           }),
           { headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       } catch (parseError) {
         console.error("Failed to parse regions JSON:", parseError);
+        console.error("Raw result:", result.substring(0, 500));
+        
+        // Try to extract JSON from the response using regex
+        try {
+          const jsonMatch = result.match(/\{[\s\S]*"regions"[\s\S]*\}/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[0]);
+            const regions = parsed.regions || [];
+            console.log(`Extracted ${regions.length} regions via regex fallback`);
+            return new Response(
+              JSON.stringify({ 
+                success: true, 
+                regions: regions,
+                action: action 
+              }),
+              { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
+        } catch (regexError) {
+          console.error("Regex extraction also failed:", regexError);
+        }
+        
         return new Response(
           JSON.stringify({ 
-            success: true, 
+            success: false, 
+            error: "Failed to parse text regions",
             regions: [],
             action: action 
           }),
