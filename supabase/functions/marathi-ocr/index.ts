@@ -159,49 +159,29 @@ Important: Return ONLY the text content. Do not add any explanations, headers, o
       if (!imageBase64) {
         throw new Error("Image is required for text detection");
       }
-      // Detect text regions with bounding boxes
+      // Detect text regions with bounding boxes - simplified prompt for reliable JSON
       messages = [
         {
           role: "system",
-          content: `You are an expert OCR system that detects text regions in images.
-Your task is to:
-1. Identify all text regions/blocks in the image (both Marathi and English)
-2. For each text block, estimate its position and size accurately
-3. Return a JSON array with text regions
+          content: `You detect text in images and return JSON. Be concise.
 
-Return ONLY valid JSON in this exact format:
-{
-  "regions": [
-    {
-      "id": "region_1",
-      "text": "Text content here",
-      "x": 10,
-      "y": 20,
-      "width": 200,
-      "height": 30,
-      "fontSize": 16,
-      "fontStyle": "serif",
-      "color": "#000000"
-    }
-  ]
-}
+Return ONLY this JSON format (no markdown, no backticks):
+{"regions":[{"id":"r1","text":"detected text","x":10,"y":20,"width":100,"height":25,"fontSize":16,"fontStyle":"sans-serif","color":"#000000"}]}
 
-Guidelines:
-- x, y are pixel coordinates from top-left of image
-- width, height are dimensions of the text block in pixels
-- fontSize is estimated font size in pixels
-- fontStyle is "serif", "sans-serif", or "monospace" based on the font
-- color is the hex color of the text
-- Group text logically (headings, paragraphs, etc. as separate regions)
-- Include ALL visible text regions
-- Return ONLY valid JSON, no other text`
+Rules:
+- Limit to max 20 most important text regions
+- Merge nearby text into single regions when logical
+- x,y = top-left pixel position
+- Keep text content short (first 100 chars if long)
+- fontStyle: serif, sans-serif, or monospace
+- Return ONLY valid JSON, nothing else`
         },
         {
           role: "user",
           content: [
             {
               type: "text",
-              text: "Detect all text regions in this image. Return JSON with accurate position, size, font style, and content of each text block."
+              text: "Detect text regions. Return compact JSON only."
             },
             {
               type: "image_url",
@@ -258,7 +238,7 @@ Rules:
       body: JSON.stringify({
         model: "google/gemini-2.5-flash",
         messages: messages,
-        max_tokens: 4096,
+        max_tokens: 8192,
       }),
     });
 
@@ -295,19 +275,25 @@ Rules:
     // Parse regions for detect-regions action
     if (action === "detect-regions") {
       try {
-        // Strip markdown code blocks if present (```json ... ```)
+        // Strip markdown code blocks if present
         let cleanResult = result.trim();
         if (cleanResult.startsWith("```")) {
-          // Remove opening ```json or ``` and closing ```
           cleanResult = cleanResult.replace(/^```(?:json)?\s*\n?/i, "").replace(/\n?```\s*$/i, "");
         }
         
-        console.log("Cleaned JSON for parsing:", cleanResult.substring(0, 200) + "...");
+        // Also try to extract just the JSON object
+        const jsonStart = cleanResult.indexOf('{');
+        const jsonEnd = cleanResult.lastIndexOf('}');
+        if (jsonStart !== -1 && jsonEnd > jsonStart) {
+          cleanResult = cleanResult.substring(jsonStart, jsonEnd + 1);
+        }
+        
+        console.log("Cleaned JSON length:", cleanResult.length);
         
         const parsed = JSON.parse(cleanResult);
         const regions = parsed.regions || [];
         
-        console.log(`Parsed ${regions.length} text regions`);
+        console.log(`Parsed ${regions.length} text regions successfully`);
         
         return new Response(
           JSON.stringify({ 
@@ -319,19 +305,23 @@ Rules:
         );
       } catch (parseError) {
         console.error("Failed to parse regions JSON:", parseError);
-        console.error("Raw result:", result.substring(0, 500));
         
-        // Try to extract JSON from the response using regex
+        // Try to extract individual region objects from truncated JSON
         try {
-          const jsonMatch = result.match(/\{[\s\S]*"regions"[\s\S]*\}/);
-          if (jsonMatch) {
-            const parsed = JSON.parse(jsonMatch[0]);
-            const regions = parsed.regions || [];
-            console.log(`Extracted ${regions.length} regions via regex fallback`);
+          const regionMatches = result.matchAll(/\{"id":"[^"]+","text":"[^"]*","x":\d+,"y":\d+,"width":\d+,"height":\d+,"fontSize":\d+,"fontStyle":"[^"]+","color":"[^"]+"\}/g);
+          const extractedRegions = [];
+          for (const match of regionMatches) {
+            try {
+              extractedRegions.push(JSON.parse(match[0]));
+            } catch {}
+          }
+          
+          if (extractedRegions.length > 0) {
+            console.log(`Extracted ${extractedRegions.length} regions via regex fallback`);
             return new Response(
               JSON.stringify({ 
                 success: true, 
-                regions: regions,
+                regions: extractedRegions,
                 action: action 
               }),
               { headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -344,7 +334,7 @@ Rules:
         return new Response(
           JSON.stringify({ 
             success: false, 
-            error: "Failed to parse text regions",
+            error: "Failed to parse text regions. Try with a simpler image.",
             regions: [],
             action: action 
           }),
