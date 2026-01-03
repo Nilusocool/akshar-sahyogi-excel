@@ -29,12 +29,12 @@ serve(async (req) => {
         throw new Error("Image and text edits are required");
       }
 
-      // Build the edit prompt describing what text changes to make
+      // Build the edit prompt with original and new text
       const editInstructions = textEdits.map((edit: any, i: number) => 
-        `Region ${i + 1}: Replace text with "${edit.text}" at position (${edit.originalPosition.x}, ${edit.originalPosition.y}), keep the exact same font style (${edit.style}), size (${edit.fontSize}px), and formatting.`
+        `Change ${i + 1}: Find "${edit.originalText}" and replace it with "${edit.newText}". Keep exact same font, size (${edit.fontSize}px), color (${edit.color}), and position.`
       ).join("\n");
 
-      console.log("Editing image with instructions:", editInstructions);
+      console.log("Editing image with", textEdits.length, "changes");
 
       const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
@@ -50,20 +50,17 @@ serve(async (req) => {
               content: [
                 {
                   type: "text",
-                  text: `Edit this document image by replacing the text exactly as specified below. 
-CRITICAL: Keep the EXACT same font style, font size, text color, and formatting as the original text. 
-The edited text must look like it was always part of the original document.
-Only change the text content, nothing else.
+                  text: `Edit this document by replacing specific text. The replacement text MUST match the original styling exactly:
+- Same font family and style
+- Same font size
+- Same text color
+- Same position and alignment
+- Background unchanged
 
-Text changes to make:
+TEXT REPLACEMENTS:
 ${editInstructions}
 
-Make sure:
-- Font family remains identical
-- Font size remains identical  
-- Text color remains identical
-- Text alignment remains identical
-- Background and layout are unchanged`
+Important: Only change the specified text. Everything else in the image must remain identical.`
                 },
                 {
                   type: "image_url",
