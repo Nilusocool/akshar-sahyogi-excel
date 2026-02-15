@@ -226,7 +226,7 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
   const handleZoomIn = () => setZoom(prev => Math.min(prev + 0.25, 2.5));
   const handleZoomOut = () => setZoom(prev => Math.max(prev - 0.25, 0.5));
 
-  // Generate edited image
+  // Generate edited image using canvas fallback for direct text rendering
   const generateEditedImage = async () => {
     if (!imageBase64 || editedCount === 0) {
       toast({ title: "No changes to save", variant: "destructive" });
@@ -235,6 +235,7 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
     
     setIsGenerating(true);
     try {
+      // First try AI-based editing
       const textEdits = textRegions
         .filter(r => r.isEdited)
         .map(r => ({
@@ -256,12 +257,73 @@ const ImageTextEditor: React.FC<ImageTextEditorProps> = ({ imageUrl, onClose, on
       onSave(data.imageUrl);
       toast({ title: "Image saved successfully!" });
     } catch (error) {
-      console.error('Generation error:', error);
-      toast({
-        title: "Failed to save",
-        description: error instanceof Error ? error.message : "Could not update image",
-        variant: "destructive"
-      });
+      console.error('AI edit failed, using canvas fallback:', error);
+      
+      // Canvas fallback: render text directly on image
+      try {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas not supported');
+        
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('Image load failed'));
+          img.src = imageBase64;
+        });
+        
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+        
+        // Apply each edit
+        for (const region of textRegions.filter(r => r.isEdited)) {
+          // Clear the original text area
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(region.x, region.y, region.width, region.height);
+          
+          // Draw new text with proper font
+          const fontFamily = region.fontStyle === 'serif' 
+            ? '"Noto Serif Devanagari", "Mangal", serif' 
+            : '"Noto Sans Devanagari", "Mangal", sans-serif';
+          ctx.font = `${region.fontSize}px ${fontFamily}`;
+          ctx.fillStyle = region.color || '#000000';
+          ctx.textBaseline = 'top';
+          
+          // Word wrap within the region width
+          const words = region.text.split(' ');
+          let line = '';
+          let lineY = region.y + 2;
+          const lineHeight = region.fontSize * 1.2;
+          
+          for (const word of words) {
+            const testLine = line ? `${line} ${word}` : word;
+            const metrics = ctx.measureText(testLine);
+            if (metrics.width > region.width && line) {
+              ctx.fillText(line, region.x, lineY);
+              line = word;
+              lineY += lineHeight;
+            } else {
+              line = testLine;
+            }
+          }
+          if (line) {
+            ctx.fillText(line, region.x, lineY);
+          }
+        }
+        
+        const editedDataUrl = canvas.toDataURL('image/png');
+        onSave(editedDataUrl);
+        toast({ title: "Image saved (canvas)", description: "Text edits applied directly" });
+      } catch (canvasError) {
+        console.error('Canvas fallback also failed:', canvasError);
+        toast({
+          title: "Failed to save",
+          description: error instanceof Error ? error.message : "Could not update image",
+          variant: "destructive"
+        });
+      }
     } finally {
       setIsGenerating(false);
     }

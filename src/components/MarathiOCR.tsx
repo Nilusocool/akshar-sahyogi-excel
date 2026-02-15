@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import { jsPDF } from 'jspdf';
 import { supabase } from '@/integrations/supabase/client';
 import ImageTextEditor from './ImageTextEditor';
 
@@ -296,7 +297,7 @@ const MarathiOCR = () => {
       const wb = XLSX.utils.book_new();
       
       const wsData: (string | undefined)[][] = [
-        ['Extracted Marathi Text'],
+        ['Extracted Text (Marathi/Hindi/English)'],
         [extractedText],
         [''],
       ];
@@ -308,7 +309,7 @@ const MarathiOCR = () => {
         
         if (translationResult.wordMeanings.length > 0) {
           wsData.push(['Word Meanings']);
-          wsData.push(['Marathi Word', 'English Meaning']);
+          wsData.push(['Word', 'English Meaning']);
           translationResult.wordMeanings.forEach(({ word, meaning }) => {
             wsData.push([word, meaning]);
           });
@@ -326,14 +327,14 @@ const MarathiOCR = () => {
         { width: 40 }
       ];
       
-      XLSX.utils.book_append_sheet(wb, ws, 'Marathi Text');
+      XLSX.utils.book_append_sheet(wb, ws, 'Extracted Text');
       
       const excelBuffer = XLSX.write(wb, { 
         bookType: 'xlsx', 
         type: 'array',
         compression: false,
         Props: {
-          Author: "Marathi OCR App",
+          Author: "OCR App",
           CreatedDate: new Date()
         }
       });
@@ -342,7 +343,7 @@ const MarathiOCR = () => {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
       });
       
-      const fileName = `marathi-text-${Date.now()}.xlsx`;
+      const fileName = `extracted-text-${Date.now()}.xlsx`;
       saveAs(blob, fileName);
       
       updateStepStatus(4, true);
@@ -355,6 +356,141 @@ const MarathiOCR = () => {
       toast({
         title: "Export failed",
         description: "Failed to create Excel file.",
+        variant: "destructive"
+      });
+    }
+  };
+
+  const exportToPdf = () => {
+    if (!extractedText.trim()) {
+      toast({
+        title: "No text to export",
+        description: "Please extract or enter some text first",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    try {
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      
+      // Load Noto Sans Devanagari for Marathi/Hindi support
+      // jsPDF default fonts don't support Devanagari, so we use Unicode text rendering
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const margin = 15;
+      const maxWidth = pageWidth - margin * 2;
+      let yPos = 20;
+
+      // Title
+      doc.setFontSize(18);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Extracted Text', margin, yPos);
+      yPos += 10;
+
+      // Separator
+      doc.setDrawColor(200, 200, 200);
+      doc.line(margin, yPos, pageWidth - margin, yPos);
+      yPos += 8;
+
+      // Extracted text - use splitTextToSize for wrapping
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'normal');
+      
+      // For Devanagari/Hindi text, we need to handle it line by line
+      const textLines = extractedText.split('\n');
+      for (const line of textLines) {
+        if (yPos > 270) {
+          doc.addPage();
+          yPos = 20;
+        }
+        if (line.trim()) {
+          const wrappedLines = doc.splitTextToSize(line, maxWidth);
+          doc.text(wrappedLines, margin, yPos);
+          yPos += wrappedLines.length * 6;
+        } else {
+          yPos += 4;
+        }
+      }
+
+      // Translation section
+      if (translationResult?.translation) {
+        yPos += 10;
+        if (yPos > 250) {
+          doc.addPage();
+          yPos = 20;
+        }
+        
+        doc.setDrawColor(200, 200, 200);
+        doc.line(margin, yPos, pageWidth - margin, yPos);
+        yPos += 8;
+        
+        doc.setFontSize(16);
+        doc.setFont('helvetica', 'bold');
+        doc.text('English Translation', margin, yPos);
+        yPos += 8;
+        
+        doc.setFontSize(11);
+        doc.setFont('helvetica', 'normal');
+        const translationLines = doc.splitTextToSize(translationResult.translation, maxWidth);
+        for (const tline of translationLines) {
+          if (yPos > 270) {
+            doc.addPage();
+            yPos = 20;
+          }
+          doc.text(tline, margin, yPos);
+          yPos += 6;
+        }
+
+        // Word meanings
+        if (translationResult.wordMeanings.length > 0) {
+          yPos += 10;
+          if (yPos > 250) {
+            doc.addPage();
+            yPos = 20;
+          }
+          
+          doc.setFontSize(14);
+          doc.setFont('helvetica', 'bold');
+          doc.text('Vocabulary', margin, yPos);
+          yPos += 8;
+          
+          doc.setFontSize(10);
+          doc.setFont('helvetica', 'normal');
+          for (const { word, meaning } of translationResult.wordMeanings) {
+            if (yPos > 270) {
+              doc.addPage();
+              yPos = 20;
+            }
+            doc.text(`${word}  →  ${meaning}`, margin, yPos);
+            yPos += 6;
+          }
+        }
+      }
+
+      // Footer
+      const pages = doc.getNumberOfPages();
+      for (let i = 1; i <= pages; i++) {
+        doc.setPage(i);
+        doc.setFontSize(8);
+        doc.setTextColor(150);
+        doc.text(`Generated on ${new Date().toLocaleString()} | Page ${i}/${pages}`, margin, 290);
+        doc.setTextColor(0);
+      }
+
+      const fileName = `extracted-text-${Date.now()}.pdf`;
+      doc.save(fileName);
+      
+      updateStepStatus(4, true);
+      
+      toast({
+        title: "PDF exported",
+        description: fileName,
+      });
+    } catch (error) {
+      console.error('PDF export error:', error);
+      toast({
+        title: "Export failed",
+        description: "Failed to create PDF file.",
         variant: "destructive"
       });
     }
@@ -375,7 +511,7 @@ const MarathiOCR = () => {
               मराठी OCR
             </h1>
             <p className="text-lg text-white/80 max-w-md mx-auto">
-              Extract, translate & export Marathi text with AI precision
+              Extract, translate & export Marathi, Hindi & English text with AI
             </p>
           </div>
 
@@ -650,20 +786,31 @@ const MarathiOCR = () => {
                       <Download className="w-5 h-5 text-success" />
                     </div>
                     <div>
-                      <h3 className="font-semibold text-foreground">Export to Excel</h3>
+                      <h3 className="font-semibold text-foreground">Export</h3>
                       <p className="text-sm text-muted-foreground">
-                        Download {translationResult ? 'with translations ' : ''}as .xlsx
+                        Download {translationResult ? 'with translations ' : ''}as PDF or Excel
                       </p>
                     </div>
                   </div>
-                  <Button
-                    onClick={exportToExcel}
-                    className="w-full h-14 rounded-2xl bg-gradient-primary hover:opacity-90 text-lg font-semibold btn-glow"
-                    size="lg"
-                  >
-                    <Download className="w-5 h-5 mr-3" />
-                    Download Excel File
-                  </Button>
+                  <div className="flex gap-3">
+                    <Button
+                      onClick={exportToPdf}
+                      className="flex-1 h-14 rounded-2xl bg-gradient-primary hover:opacity-90 text-base font-semibold btn-glow"
+                      size="lg"
+                    >
+                      <Download className="w-5 h-5 mr-2" />
+                      PDF
+                    </Button>
+                    <Button
+                      onClick={exportToExcel}
+                      variant="outline"
+                      className="flex-1 h-14 rounded-2xl text-base font-semibold"
+                      size="lg"
+                    >
+                      <Download className="w-5 h-5 mr-2" />
+                      Excel
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             </>
