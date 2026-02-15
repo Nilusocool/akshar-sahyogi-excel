@@ -413,7 +413,7 @@ const MarathiOCR = () => {
       </div>
 
       {/* Main Content - Floating Cards */}
-      <div className="max-w-4xl mx-auto px-4 -mt-8 pb-12">
+      <div className="max-w-4xl mx-auto px-4 -mt-6 pb-12 relative z-10">
         <div className="space-y-5">
           {/* Upload Section */}
           <Card className="card-premium rounded-3xl overflow-hidden border-0 animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
