@@ -31,7 +31,7 @@ serve(async (req) => {
 
       // Build the edit prompt with original and new text
       const editInstructions = textEdits.map((edit: any, i: number) => 
-        `Change ${i + 1}: Find "${edit.originalText}" and replace it with "${edit.newText}". Keep exact same font, size (${edit.fontSize}px), color (${edit.color}), and position.`
+        `Change ${i + 1}: Replace "${edit.originalText}" with "${edit.newText}" at position (${edit.originalPosition?.x || 'auto'},${edit.originalPosition?.y || 'auto'}). Keep exact same font family, size (${edit.fontSize}px), color (${edit.color}), weight, and alignment. The text may be in Marathi, Hindi, or English - preserve the script.`
       ).join("\n");
 
       console.log("Editing image with", textEdits.length, "changes");
@@ -50,17 +50,16 @@ serve(async (req) => {
               content: [
                 {
                   type: "text",
-                  text: `Edit this document by replacing specific text. The replacement text MUST match the original styling exactly:
-- Same font family and style
-- Same font size
-- Same text color
-- Same position and alignment
-- Background unchanged
+                  text: `Edit this document image by replacing specific text. The text may be in Marathi (मराठी), Hindi (हिंदी), or English.
+
+CRITICAL RULES:
+- Replace ONLY the specified text, nothing else in the image changes
+- The replacement text MUST match the original styling EXACTLY: same font, size, color, weight, position, alignment
+- Render Devanagari script correctly for Marathi/Hindi replacements
+- Background, layout, and all other elements must remain identical
 
 TEXT REPLACEMENTS:
-${editInstructions}
-
-Important: Only change the specified text. Everything else in the image must remain identical.`
+${editInstructions}`
                 },
                 {
                   type: "image_url",
@@ -125,14 +124,15 @@ Important: Only change the specified text. Everything else in the image must rem
       messages = [
         {
           role: "system",
-          content: `You are an expert OCR system specialized in reading text from images, including Marathi (मराठी) and English. 
+          content: `You are an expert OCR system specialized in reading text from images, including Marathi (मराठी), Hindi (हिंदी), and English. 
 Your task is to:
-1. Carefully examine the image and extract ALL text visible (both Marathi and English)
+1. Carefully examine the image and extract ALL text visible (Marathi, Hindi, and English)
 2. Preserve the original formatting, line breaks, and structure as much as possible
 3. Return ONLY the extracted text, nothing else
 4. If there are multiple sections or paragraphs, maintain their separation
 5. If you cannot read any text clearly, indicate that specific portion with [unclear]
 6. Do not translate or modify the text - extract it exactly as written
+7. Correctly identify and render Devanagari script characters for both Marathi and Hindi
 
 Important: Return ONLY the text content. Do not add any explanations, headers, or commentary.`
         },
@@ -141,7 +141,7 @@ Important: Return ONLY the text content. Do not add any explanations, headers, o
           content: [
             {
               type: "text",
-              text: "Extract all text from this image. Return only the extracted text, maintaining original formatting."
+              text: "Extract all text from this image. The text may be in Marathi, Hindi, English or a mix. Return only the extracted text, maintaining original formatting."
             },
             {
               type: "image_url",
@@ -156,21 +156,24 @@ Important: Return ONLY the text content. Do not add any explanations, headers, o
       if (!imageBase64) {
         throw new Error("Image is required for text detection");
       }
-      // Detect text regions with bounding boxes - simplified prompt for reliable JSON
+      // Detect text regions with bounding boxes
       messages = [
         {
           role: "system",
-          content: `You detect text in images and return JSON. Be concise.
+          content: `You detect text in images (Marathi, Hindi, English) and return JSON with pixel-accurate bounding boxes.
 
 Return ONLY this JSON format (no markdown, no backticks):
 {"regions":[{"id":"r1","text":"detected text","x":10,"y":20,"width":100,"height":25,"fontSize":16,"fontStyle":"sans-serif","color":"#000000"}]}
 
 Rules:
-- Limit to max 20 most important text regions
-- Merge nearby text into single regions when logical
-- x,y = top-left pixel position
-- Keep text content short (first 100 chars if long)
+- x,y = top-left corner in PIXELS relative to the image's natural resolution
+- width,height = exact bounding box dimensions in pixels covering the text tightly
+- Carefully measure positions - boxes must align precisely over the text
+- Limit to max 15 most important text regions
+- Merge nearby words on the same line into single regions
+- fontSize: approximate pixel size of the text
 - fontStyle: serif, sans-serif, or monospace
+- color: hex color of the text
 - Return ONLY valid JSON, nothing else`
         },
         {
@@ -178,7 +181,7 @@ Rules:
           content: [
             {
               type: "text",
-              text: "Detect text regions. Return compact JSON only."
+              text: "Detect all text regions with pixel-accurate bounding boxes. The text may be in Marathi, Hindi, or English. Return compact JSON only."
             },
             {
               type: "image_url",
@@ -193,31 +196,32 @@ Rules:
       if (!text) {
         throw new Error("Text is required for translation");
       }
-      // Translation: Marathi to English with word meanings
+      // Translation: Marathi/Hindi to English with word meanings
       messages = [
         {
           role: "system",
-          content: `You are an expert translator specializing in Marathi to English translation.
+          content: `You are an expert translator specializing in Marathi and Hindi to English translation.
 Your task is to:
-1. Translate the provided Marathi text accurately to English
-2. Identify important/key Marathi words and provide their individual meanings
+1. Translate the provided text (Marathi, Hindi, or mixed) accurately to English
+2. Identify important/key words and provide their individual meanings
 3. Return a JSON response in this exact format:
 {
   "translation": "The full English translation here",
   "wordMeanings": [
-    {"word": "मराठी_word_1", "meaning": "English meaning"},
-    {"word": "मराठी_word_2", "meaning": "English meaning"}
+    {"word": "word_1", "meaning": "English meaning"},
+    {"word": "word_2", "meaning": "English meaning"}
   ]
 }
 
 Rules:
 - Include 5-10 key vocabulary words with meanings
 - Focus on nouns, verbs, and important adjectives
+- Support both Marathi and Hindi text
 - Return ONLY valid JSON, no other text`
         },
         {
           role: "user",
-          content: `Translate this Marathi text to English:\n\n${text}`
+          content: `Translate this text to English (it may contain Marathi, Hindi, or both):\n\n${text}`
         }
       ];
     } else {
