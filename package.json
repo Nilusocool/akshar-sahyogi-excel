@@ -49,6 +49,7 @@
     "embla-carousel-react": "^8.3.0",
     "fabric": "^6.9.1",
     "file-saver": "^2.0.5",
+    "html2canvas": "^1.4.1",
     "input-otp": "^1.2.4",
     "jspdf": "^4.1.0",
     "lucide-react": "^0.462.0",
