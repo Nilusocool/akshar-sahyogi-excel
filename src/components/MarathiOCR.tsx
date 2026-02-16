@@ -298,13 +298,21 @@ const MarathiOCR = () => {
       
       const wsData: (string | undefined)[][] = [
         ['Extracted Text (Marathi/Hindi/English)'],
-        [extractedText],
-        [''],
       ];
+
+      // Split extracted text line-by-line into separate rows
+      const textLines = extractedText.split('\n');
+      for (const line of textLines) {
+        wsData.push([line]);
+      }
+      wsData.push(['']);
 
       if (translationResult?.translation) {
         wsData.push(['English Translation']);
-        wsData.push([translationResult.translation]);
+        const translationLines = translationResult.translation.split('\n');
+        for (const line of translationLines) {
+          wsData.push([line]);
+        }
         wsData.push(['']);
         
         if (translationResult.wordMeanings.length > 0) {
@@ -318,7 +326,6 @@ const MarathiOCR = () => {
       }
 
       wsData.push(['Generated on:', new Date().toLocaleString()]);
-      wsData.push(['Encoding: UTF-8']);
       
       const ws = XLSX.utils.aoa_to_sheet(wsData);
       
@@ -332,11 +339,6 @@ const MarathiOCR = () => {
       const excelBuffer = XLSX.write(wb, { 
         bookType: 'xlsx', 
         type: 'array',
-        compression: false,
-        Props: {
-          Author: "OCR App",
-          CreatedDate: new Date()
-        }
       });
       
       const blob = new Blob([excelBuffer], { 
