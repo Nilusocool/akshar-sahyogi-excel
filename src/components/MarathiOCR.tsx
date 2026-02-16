@@ -294,55 +294,29 @@ const MarathiOCR = () => {
     }
 
     try {
-      const wb = XLSX.utils.book_new();
+      // Simple approach: put all text in cell A1
+      const ws: XLSX.WorkSheet = {};
       
-      const wsData: (string | undefined)[][] = [
-        ['Extracted Text (Marathi/Hindi/English)'],
-      ];
-
-      // Split extracted text line-by-line into separate rows
-      const textLines = extractedText.split('\n');
-      for (const line of textLines) {
-        wsData.push([line]);
-      }
-      wsData.push(['']);
-
+      // Cell A1: extracted text
+      ws['A1'] = { t: 's', v: extractedText };
+      
+      // If translation exists, put in B1
       if (translationResult?.translation) {
-        wsData.push(['English Translation']);
-        const translationLines = translationResult.translation.split('\n');
-        for (const line of translationLines) {
-          wsData.push([line]);
-        }
-        wsData.push(['']);
-        
-        if (translationResult.wordMeanings.length > 0) {
-          wsData.push(['Word Meanings']);
-          wsData.push(['Word', 'English Meaning']);
-          translationResult.wordMeanings.forEach(({ word, meaning }) => {
-            wsData.push([word, meaning]);
-          });
-          wsData.push(['']);
-        }
+        ws['B1'] = { t: 's', v: translationResult.translation };
       }
-
-      wsData.push(['Generated on:', new Date().toLocaleString()]);
       
-      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      const lastCol = translationResult?.translation ? 'B' : 'A';
+      ws['!ref'] = `A1:${lastCol}1`;
+      ws['!cols'] = [{ width: 100 }, { width: 60 }];
       
-      ws['!cols'] = [
-        { width: 80 },
-        { width: 40 }
-      ];
-      
+      const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Extracted Text');
       
-      const excelBuffer = XLSX.write(wb, { 
-        bookType: 'xlsx', 
-        type: 'array',
-      });
+      // Use writeFile for simplicity - handles blob creation internally
+      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' });
       
       const blob = new Blob([excelBuffer], { 
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
       });
       
       const fileName = `extracted-text-${Date.now()}.xlsx`;
