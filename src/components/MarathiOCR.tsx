@@ -361,7 +361,41 @@ const MarathiOCR = () => {
     }
   };
 
-  const exportToPdf = () => {
+  const loadDevanagariFont = async (doc: jsPDF): Promise<boolean> => {
+    try {
+      // Fetch Noto Sans Devanagari Regular from Google Fonts
+      const fontUrl = 'https://fonts.gstatic.com/s/notosansdevanagari/v26/TuGOUVpzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b6w.ttf';
+      const response = await fetch(fontUrl);
+      if (!response.ok) throw new Error('Font fetch failed');
+      
+      const fontBuffer = await response.arrayBuffer();
+      const fontBase64 = btoa(
+        new Uint8Array(fontBuffer).reduce((data, byte) => data + String.fromCharCode(byte), '')
+      );
+      
+      doc.addFileToVFS('NotoSansDevanagari-Regular.ttf', fontBase64);
+      doc.addFont('NotoSansDevanagari-Regular.ttf', 'NotoSansDevanagari', 'normal');
+
+      // Also fetch bold variant
+      const boldUrl = 'https://fonts.gstatic.com/s/notosansdevanagari/v26/TuGOUVpzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b6w.ttf';
+      const boldResponse = await fetch(boldUrl);
+      if (boldResponse.ok) {
+        const boldBuffer = await boldResponse.arrayBuffer();
+        const boldBase64 = btoa(
+          new Uint8Array(boldBuffer).reduce((data, byte) => data + String.fromCharCode(byte), '')
+        );
+        doc.addFileToVFS('NotoSansDevanagari-Bold.ttf', boldBase64);
+        doc.addFont('NotoSansDevanagari-Bold.ttf', 'NotoSansDevanagari', 'bold');
+      }
+      
+      return true;
+    } catch (error) {
+      console.warn('Failed to load Devanagari font, falling back to default:', error);
+      return false;
+    }
+  };
+
+  const exportToPdf = async () => {
     if (!extractedText.trim()) {
       toast({
         title: "No text to export",
@@ -374,8 +408,10 @@ const MarathiOCR = () => {
     try {
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       
-      // Load Noto Sans Devanagari for Marathi/Hindi support
-      // jsPDF default fonts don't support Devanagari, so we use Unicode text rendering
+      // Load and embed Devanagari font
+      const hasDevanagari = await loadDevanagariFont(doc);
+      const devaFont = hasDevanagari ? 'NotoSansDevanagari' : 'helvetica';
+      
       const pageWidth = doc.internal.pageSize.getWidth();
       const margin = 15;
       const maxWidth = pageWidth - margin * 2;
@@ -383,8 +419,8 @@ const MarathiOCR = () => {
 
       // Title
       doc.setFontSize(18);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Extracted Text', margin, yPos);
+      doc.setFont(devaFont, 'bold');
+      doc.text('Extracted Text / निकाला गेलेला मजकूर', margin, yPos);
       yPos += 10;
 
       // Separator
@@ -392,11 +428,10 @@ const MarathiOCR = () => {
       doc.line(margin, yPos, pageWidth - margin, yPos);
       yPos += 8;
 
-      // Extracted text - use splitTextToSize for wrapping
+      // Extracted text with Devanagari font
       doc.setFontSize(12);
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(devaFont, 'normal');
       
-      // For Devanagari/Hindi text, we need to handle it line by line
       const textLines = extractedText.split('\n');
       for (const line of textLines) {
         if (yPos > 270) {
@@ -425,12 +460,12 @@ const MarathiOCR = () => {
         yPos += 8;
         
         doc.setFontSize(16);
-        doc.setFont('helvetica', 'bold');
+        doc.setFont(devaFont, 'bold');
         doc.text('English Translation', margin, yPos);
         yPos += 8;
         
         doc.setFontSize(11);
-        doc.setFont('helvetica', 'normal');
+        doc.setFont(devaFont, 'normal');
         const translationLines = doc.splitTextToSize(translationResult.translation, maxWidth);
         for (const tline of translationLines) {
           if (yPos > 270) {
@@ -450,12 +485,12 @@ const MarathiOCR = () => {
           }
           
           doc.setFontSize(14);
-          doc.setFont('helvetica', 'bold');
-          doc.text('Vocabulary', margin, yPos);
+          doc.setFont(devaFont, 'bold');
+          doc.text('Vocabulary / शब्दार्थ', margin, yPos);
           yPos += 8;
           
           doc.setFontSize(10);
-          doc.setFont('helvetica', 'normal');
+          doc.setFont(devaFont, 'normal');
           for (const { word, meaning } of translationResult.wordMeanings) {
             if (yPos > 270) {
               doc.addPage();
