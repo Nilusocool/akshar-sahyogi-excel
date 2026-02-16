@@ -361,40 +361,6 @@ const MarathiOCR = () => {
     }
   };
 
-  const loadDevanagariFont = async (doc: jsPDF): Promise<boolean> => {
-    try {
-      // Fetch Noto Sans Devanagari Regular from Google Fonts
-      const fontUrl = 'https://fonts.gstatic.com/s/notosansdevanagari/v26/TuGOUVpzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b6w.ttf';
-      const response = await fetch(fontUrl);
-      if (!response.ok) throw new Error('Font fetch failed');
-      
-      const fontBuffer = await response.arrayBuffer();
-      const fontBase64 = btoa(
-        new Uint8Array(fontBuffer).reduce((data, byte) => data + String.fromCharCode(byte), '')
-      );
-      
-      doc.addFileToVFS('NotoSansDevanagari-Regular.ttf', fontBase64);
-      doc.addFont('NotoSansDevanagari-Regular.ttf', 'NotoSansDevanagari', 'normal');
-
-      // Also fetch bold variant
-      const boldUrl = 'https://fonts.gstatic.com/s/notosansdevanagari/v26/TuGOUVpzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b6w.ttf';
-      const boldResponse = await fetch(boldUrl);
-      if (boldResponse.ok) {
-        const boldBuffer = await boldResponse.arrayBuffer();
-        const boldBase64 = btoa(
-          new Uint8Array(boldBuffer).reduce((data, byte) => data + String.fromCharCode(byte), '')
-        );
-        doc.addFileToVFS('NotoSansDevanagari-Bold.ttf', boldBase64);
-        doc.addFont('NotoSansDevanagari-Bold.ttf', 'NotoSansDevanagari', 'bold');
-      }
-      
-      return true;
-    } catch (error) {
-      console.warn('Failed to load Devanagari font, falling back to default:', error);
-      return false;
-    }
-  };
-
   const exportToPdf = async () => {
     if (!extractedText.trim()) {
       toast({
@@ -406,110 +372,126 @@ const MarathiOCR = () => {
     }
 
     try {
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      
-      // Load and embed Devanagari font
-      const hasDevanagari = await loadDevanagariFont(doc);
-      const devaFont = hasDevanagari ? 'NotoSansDevanagari' : 'helvetica';
-      
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const margin = 15;
-      const maxWidth = pageWidth - margin * 2;
-      let yPos = 20;
+      // Create a hidden container with proper Devanagari fonts loaded via Google Fonts
+      const container = document.createElement('div');
+      container.style.cssText = `
+        position: fixed; left: -9999px; top: 0;
+        width: 700px; padding: 40px;
+        background: white; color: black;
+        font-family: 'Noto Sans Devanagari', 'Mangal', sans-serif;
+        font-size: 14px; line-height: 1.8;
+      `;
 
-      // Title
-      doc.setFontSize(18);
-      doc.setFont(devaFont, 'bold');
-      doc.text('Extracted Text / निकाला गेलेला मजकूर', margin, yPos);
-      yPos += 10;
+      // Load Google Fonts for Devanagari
+      const fontLink = document.createElement('link');
+      fontLink.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;700&display=swap';
+      fontLink.rel = 'stylesheet';
+      document.head.appendChild(fontLink);
 
-      // Separator
-      doc.setDrawColor(200, 200, 200);
-      doc.line(margin, yPos, pageWidth - margin, yPos);
-      yPos += 8;
+      // Build HTML content
+      let html = `
+        <h1 style="font-family: 'Noto Sans Devanagari', sans-serif; font-size: 22px; font-weight: 700; margin-bottom: 8px;">
+          Extracted Text / निकाला गेलेला मजकूर
+        </h1>
+        <hr style="border: 1px solid #ddd; margin-bottom: 16px;" />
+        <div style="font-family: 'Noto Sans Devanagari', 'Mangal', sans-serif; font-size: 14px; white-space: pre-wrap; line-height: 1.8;">
+          ${extractedText.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}
+        </div>
+      `;
 
-      // Extracted text with Devanagari font
-      doc.setFontSize(12);
-      doc.setFont(devaFont, 'normal');
-      
-      const textLines = extractedText.split('\n');
-      for (const line of textLines) {
-        if (yPos > 270) {
-          doc.addPage();
-          yPos = 20;
-        }
-        if (line.trim()) {
-          const wrappedLines = doc.splitTextToSize(line, maxWidth);
-          doc.text(wrappedLines, margin, yPos);
-          yPos += wrappedLines.length * 6;
-        } else {
-          yPos += 4;
-        }
-      }
-
-      // Translation section
       if (translationResult?.translation) {
-        yPos += 10;
-        if (yPos > 250) {
-          doc.addPage();
-          yPos = 20;
-        }
-        
-        doc.setDrawColor(200, 200, 200);
-        doc.line(margin, yPos, pageWidth - margin, yPos);
-        yPos += 8;
-        
-        doc.setFontSize(16);
-        doc.setFont(devaFont, 'bold');
-        doc.text('English Translation', margin, yPos);
-        yPos += 8;
-        
-        doc.setFontSize(11);
-        doc.setFont(devaFont, 'normal');
-        const translationLines = doc.splitTextToSize(translationResult.translation, maxWidth);
-        for (const tline of translationLines) {
-          if (yPos > 270) {
-            doc.addPage();
-            yPos = 20;
-          }
-          doc.text(tline, margin, yPos);
-          yPos += 6;
-        }
+        html += `
+          <hr style="border: 1px solid #ddd; margin: 20px 0 12px;" />
+          <h2 style="font-family: 'Noto Sans Devanagari', sans-serif; font-size: 18px; font-weight: 700; margin-bottom: 8px;">
+            English Translation
+          </h2>
+          <div style="font-size: 13px; line-height: 1.7;">
+            ${translationResult.translation.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}
+          </div>
+        `;
 
-        // Word meanings
         if (translationResult.wordMeanings.length > 0) {
-          yPos += 10;
-          if (yPos > 250) {
-            doc.addPage();
-            yPos = 20;
-          }
-          
-          doc.setFontSize(14);
-          doc.setFont(devaFont, 'bold');
-          doc.text('Vocabulary / शब्दार्थ', margin, yPos);
-          yPos += 8;
-          
-          doc.setFontSize(10);
-          doc.setFont(devaFont, 'normal');
-          for (const { word, meaning } of translationResult.wordMeanings) {
-            if (yPos > 270) {
-              doc.addPage();
-              yPos = 20;
-            }
-            doc.text(`${word}  →  ${meaning}`, margin, yPos);
-            yPos += 6;
-          }
+          html += `
+            <h3 style="font-family: 'Noto Sans Devanagari', sans-serif; font-size: 16px; font-weight: 700; margin: 16px 0 8px;">
+              Vocabulary / शब्दार्थ
+            </h3>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+              <tr style="background: #f5f5f5;">
+                <th style="text-align: left; padding: 6px; border: 1px solid #ddd; font-family: 'Noto Sans Devanagari', sans-serif;">Word</th>
+                <th style="text-align: left; padding: 6px; border: 1px solid #ddd;">Meaning</th>
+              </tr>
+              ${translationResult.wordMeanings.map(({ word, meaning }) => `
+                <tr>
+                  <td style="padding: 5px; border: 1px solid #ddd; font-family: 'Noto Sans Devanagari', sans-serif;">${word}</td>
+                  <td style="padding: 5px; border: 1px solid #ddd;">${meaning}</td>
+                </tr>
+              `).join('')}
+            </table>
+          `;
         }
       }
 
-      // Footer
-      const pages = doc.getNumberOfPages();
-      for (let i = 1; i <= pages; i++) {
-        doc.setPage(i);
-        doc.setFontSize(8);
-        doc.setTextColor(150);
-        doc.text(`Generated on ${new Date().toLocaleString()} | Page ${i}/${pages}`, margin, 290);
-        doc.setTextColor(0);
+      html += `<p style="font-size: 9px; color: #999; margin-top: 24px;">Generated on ${new Date().toLocaleString()}</p>`;
+
+      container.innerHTML = html;
+      document.body.appendChild(container);
+
+      // Wait for font to load
+      await document.fonts.ready;
+      // Extra wait for font rendering
+      await new Promise(r => setTimeout(r, 500));
+
+      const { default: html2canvas } = await import('html2canvas');
+      const canvas = await html2canvas(container, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff',
+      });
+
+      document.body.removeChild(container);
+      document.head.removeChild(fontLink);
+
+      const imgData = canvas.toDataURL('image/png');
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 10;
+      const usableWidth = pageWidth - margin * 2;
+      
+      const imgWidth = canvas.width;
+      const imgHeight = canvas.height;
+      const ratio = usableWidth / imgWidth;
+      const scaledHeight = imgHeight * ratio;
+      const usableHeight = pageHeight - margin * 2;
+
+      // Handle multi-page if content is tall
+      if (scaledHeight <= usableHeight) {
+        doc.addImage(imgData, 'PNG', margin, margin, usableWidth, scaledHeight);
+      } else {
+        // Split across pages
+        let remainingHeight = imgHeight;
+        let sourceY = 0;
+        const pageImgHeight = usableHeight / ratio;
+        let pageNum = 0;
+
+        while (remainingHeight > 0) {
+          if (pageNum > 0) doc.addPage();
+          
+          const sliceHeight = Math.min(pageImgHeight, remainingHeight);
+          const sliceCanvas = document.createElement('canvas');
+          sliceCanvas.width = imgWidth;
+          sliceCanvas.height = sliceHeight;
+          const ctx = sliceCanvas.getContext('2d')!;
+          ctx.drawImage(canvas, 0, sourceY, imgWidth, sliceHeight, 0, 0, imgWidth, sliceHeight);
+          
+          const sliceData = sliceCanvas.toDataURL('image/png');
+          doc.addImage(sliceData, 'PNG', margin, margin, usableWidth, sliceHeight * ratio);
+          
+          sourceY += sliceHeight;
+          remainingHeight -= sliceHeight;
+          pageNum++;
+        }
       }
 
       const fileName = `extracted-text-${Date.now()}.pdf`;
