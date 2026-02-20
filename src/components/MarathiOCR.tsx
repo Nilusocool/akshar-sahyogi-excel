@@ -294,45 +294,38 @@ const MarathiOCR = () => {
     }
 
     try {
-      const wb = XLSX.utils.book_new();
+      // Use CSV with UTF-8 BOM — guaranteed to show Devanagari/Marathi in Excel/Sheets on Android & PC
+      // The BOM (\uFEFF) forces Excel to read the file as UTF-8 Unicode
+      const BOM = '\uFEFF';
 
-      // Put ALL text directly into A1 as a single cell — most reliable for Devanagari on mobile
-      const ws: XLSX.WorkSheet = {};
-      const text = extractedText.trim();
-      ws['A1'] = { t: 's', v: text, w: text };
+      let csvContent = extractedText.trim();
 
       if (translationResult?.translation) {
-        const trans = translationResult.translation.trim();
-        ws['B1'] = { t: 's', v: trans, w: trans };
-        ws['!ref'] = 'A1:B1';
-      } else {
-        ws['!ref'] = 'A1:A1';
+        csvContent += '\n\n--- English Translation ---\n' + translationResult.translation.trim();
+
+        if (translationResult.wordMeanings.length > 0) {
+          csvContent += '\n\nWord,Meaning\n';
+          csvContent += translationResult.wordMeanings
+            .map(({ word, meaning }) => `"${word}","${meaning}"`)
+            .join('\n');
+        }
       }
 
-      ws['!cols'] = [{ width: 120 }, { width: 80 }];
-
-      XLSX.utils.book_append_sheet(wb, ws, 'Extracted Text');
-
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-
-      const blob = new Blob([excelBuffer], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
-
-      const fileName = `extracted-text-${Date.now()}.xlsx`;
+      const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const fileName = `extracted-text-${Date.now()}.csv`;
       saveAs(blob, fileName);
 
       updateStepStatus(4, true);
 
       toast({
-        title: "Excel exported",
-        description: `Text saved in cell A1 — open file and tap A1`,
+        title: "File exported",
+        description: "Open the .csv file — Marathi text will show in row 1",
       });
     } catch (error) {
-      console.error('Excel export error:', error);
+      console.error('CSV export error:', error);
       toast({
         title: "Export failed",
-        description: "Failed to create Excel file.",
+        description: "Failed to create file.",
         variant: "destructive"
       });
     }
@@ -789,15 +782,15 @@ const MarathiOCR = () => {
                     <div>
                       <h3 className="font-semibold text-foreground">Export</h3>
                       <p className="text-sm text-muted-foreground">
-                        Download {translationResult ? 'with translations ' : ''}as PDF or Excel
+                        Download {translationResult ? 'with translations ' : ''}as PDF or CSV
                       </p>
                     </div>
                   </div>
                   <div className="flex gap-3">
                     <Button
                       onClick={exportToPdf}
-                      className="flex-1 h-14 rounded-2xl bg-gradient-primary hover:opacity-90 text-base font-semibold btn-glow"
-                      size="lg"
+                      className="flex-1 h-14 rounded-2xl text-base font-semibold"
+                      disabled={!extractedText.trim()}
                     >
                       <Download className="w-5 h-5 mr-2" />
                       PDF
@@ -806,10 +799,10 @@ const MarathiOCR = () => {
                       onClick={exportToExcel}
                       variant="outline"
                       className="flex-1 h-14 rounded-2xl text-base font-semibold"
-                      size="lg"
+                      disabled={!extractedText.trim()}
                     >
                       <Download className="w-5 h-5 mr-2" />
-                      Excel
+                      CSV
                     </Button>
                   </div>
                 </CardContent>
