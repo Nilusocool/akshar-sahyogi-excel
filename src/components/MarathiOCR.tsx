@@ -294,41 +294,46 @@ const MarathiOCR = () => {
     }
 
     try {
-      // Simple approach: put all text in cell A1
-      const ws: XLSX.WorkSheet = {};
-      
-      // Cell A1: extracted text
-      ws['A1'] = { t: 's', v: extractedText };
-      
-      // If translation exists, put in B1
-      if (translationResult?.translation) {
-        ws['B1'] = { t: 's', v: translationResult.translation };
-      }
-      
-      const lastCol = translationResult?.translation ? 'B' : 'A';
-      ws['!ref'] = `A1:${lastCol}1`;
-      ws['!cols'] = [{ width: 100 }, { width: 60 }];
-      
       const wb = XLSX.utils.book_new();
+
+      // Build rows: each line of extracted text goes into its own row in column A
+      const rows: string[][] = extractedText.split('\n').map(line => [line]);
+
+      if (translationResult?.translation) {
+        rows.push(['']); // blank separator
+        rows.push(['--- English Translation ---']);
+        translationResult.translation.split('\n').forEach(line => rows.push([line]));
+
+        if (translationResult.wordMeanings.length > 0) {
+          rows.push(['']);
+          rows.push(['Word', 'Meaning']);
+          translationResult.wordMeanings.forEach(({ word, meaning }) => rows.push([word, meaning]));
+        }
+      }
+
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws['!cols'] = [{ width: 80 }, { width: 60 }];
+
       XLSX.utils.book_append_sheet(wb, ws, 'Extracted Text');
-      
-      // Use writeFile for simplicity - handles blob creation internally
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' });
-      
-      const blob = new Blob([excelBuffer], { 
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
+
+      // type: 'array' is the correct browser-compatible output type
+      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+
+      const blob = new Blob([excelBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
-      
+
       const fileName = `extracted-text-${Date.now()}.xlsx`;
       saveAs(blob, fileName);
-      
+
       updateStepStatus(4, true);
-      
+
       toast({
         title: "Excel exported",
-        description: fileName,
+        description: `${rows.length} rows saved to ${fileName}`,
       });
     } catch (error) {
+      console.error('Excel export error:', error);
       toast({
         title: "Export failed",
         description: "Failed to create Excel file.",
@@ -348,79 +353,86 @@ const MarathiOCR = () => {
     }
 
     try {
-      // Create a hidden container with proper Devanagari fonts loaded via Google Fonts
-      const container = document.createElement('div');
-      container.style.cssText = `
-        position: fixed; left: -9999px; top: 0;
-        width: 700px; padding: 40px;
-        background: white; color: black;
-        font-family: 'Noto Sans Devanagari', 'Mangal', sans-serif;
-        font-size: 14px; line-height: 1.8;
-      `;
-
-      // Load Google Fonts for Devanagari
+      // Load multiple Marathi/Devanagari fonts from Google Fonts for maximum coverage
       const fontLink = document.createElement('link');
-      fontLink.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;700&display=swap';
+      fontLink.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;700&family=Tiro+Devanagari+Marathi&family=Baloo+2:wght@400;700&display=swap';
       fontLink.rel = 'stylesheet';
       document.head.appendChild(fontLink);
 
-      // Build HTML content
+      // Create a hidden container styled with all Devanagari fonts as fallbacks
+      const container = document.createElement('div');
+      container.style.cssText = `
+        position: fixed; left: -9999px; top: 0;
+        width: 720px; padding: 48px 52px;
+        background: white; color: #111;
+        font-family: 'Noto Sans Devanagari', 'Tiro Devanagari Marathi', 'Baloo 2', 'Mangal', Arial Unicode MS, sans-serif;
+        font-size: 15px; line-height: 1.9;
+      `;
+
+      // Build HTML content with all Marathi fonts as fallbacks
+      const devanagariFont = `'Noto Sans Devanagari', 'Tiro Devanagari Marathi', 'Baloo 2', 'Mangal', 'Arial Unicode MS', sans-serif`;
       let html = `
-        <h1 style="font-family: 'Noto Sans Devanagari', sans-serif; font-size: 22px; font-weight: 700; margin-bottom: 8px;">
-          Extracted Text / निकाला गेलेला मजकूर
-        </h1>
-        <hr style="border: 1px solid #ddd; margin-bottom: 16px;" />
-        <div style="font-family: 'Noto Sans Devanagari', 'Mangal', sans-serif; font-size: 14px; white-space: pre-wrap; line-height: 1.8;">
-          ${extractedText.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}
+        <div style="font-family: ${devanagariFont};">
+          <h1 style="font-size: 22px; font-weight: 700; margin-bottom: 6px; color: #1a1a1a;">
+            Extracted Text / निकाला गेलेला मजकूर
+          </h1>
+          <hr style="border: none; border-top: 2px solid #e0e0e0; margin-bottom: 18px;" />
+          <div style="font-size: 15px; white-space: pre-wrap; line-height: 2; color: #222;">
+            ${extractedText.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}
+          </div>
         </div>
       `;
 
       if (translationResult?.translation) {
         html += `
-          <hr style="border: 1px solid #ddd; margin: 20px 0 12px;" />
-          <h2 style="font-family: 'Noto Sans Devanagari', sans-serif; font-size: 18px; font-weight: 700; margin-bottom: 8px;">
-            English Translation
-          </h2>
-          <div style="font-size: 13px; line-height: 1.7;">
-            ${translationResult.translation.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}
+          <div style="font-family: ${devanagariFont};">
+            <hr style="border: none; border-top: 2px solid #e0e0e0; margin: 24px 0 14px;" />
+            <h2 style="font-size: 18px; font-weight: 700; margin-bottom: 10px; color: #1a1a1a;">
+              English Translation
+            </h2>
+            <div style="font-size: 14px; line-height: 1.8; color: #333;">
+              ${translationResult.translation.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}
+            </div>
           </div>
         `;
 
         if (translationResult.wordMeanings.length > 0) {
           html += `
-            <h3 style="font-family: 'Noto Sans Devanagari', sans-serif; font-size: 16px; font-weight: 700; margin: 16px 0 8px;">
-              Vocabulary / शब्दार्थ
-            </h3>
-            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
-              <tr style="background: #f5f5f5;">
-                <th style="text-align: left; padding: 6px; border: 1px solid #ddd; font-family: 'Noto Sans Devanagari', sans-serif;">Word</th>
-                <th style="text-align: left; padding: 6px; border: 1px solid #ddd;">Meaning</th>
-              </tr>
-              ${translationResult.wordMeanings.map(({ word, meaning }) => `
-                <tr>
-                  <td style="padding: 5px; border: 1px solid #ddd; font-family: 'Noto Sans Devanagari', sans-serif;">${word}</td>
-                  <td style="padding: 5px; border: 1px solid #ddd;">${meaning}</td>
+            <div style="font-family: ${devanagariFont}; margin-top: 18px;">
+              <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 10px; color: #1a1a1a;">
+                Vocabulary / शब्दार्थ
+              </h3>
+              <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                <tr style="background: #f0f0f0;">
+                  <th style="text-align: left; padding: 7px 10px; border: 1px solid #ccc;">Word / शब्द</th>
+                  <th style="text-align: left; padding: 7px 10px; border: 1px solid #ccc;">Meaning / अर्थ</th>
                 </tr>
-              `).join('')}
-            </table>
+                ${translationResult.wordMeanings.map(({ word, meaning }) => `
+                  <tr>
+                    <td style="padding: 6px 10px; border: 1px solid #ccc; font-family: ${devanagariFont};">${word.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</td>
+                    <td style="padding: 6px 10px; border: 1px solid #ccc;">${meaning.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</td>
+                  </tr>
+                `).join('')}
+              </table>
+            </div>
           `;
         }
       }
 
-      html += `<p style="font-size: 9px; color: #999; margin-top: 24px;">Generated on ${new Date().toLocaleString()}</p>`;
+      html += `<p style="font-size: 10px; color: #aaa; margin-top: 28px; font-family: sans-serif;">Generated on ${new Date().toLocaleString()}</p>`;
 
       container.innerHTML = html;
       document.body.appendChild(container);
 
-      // Wait for font to load
+      // Wait for all fonts to load before capturing
       await document.fonts.ready;
-      // Extra wait for font rendering
-      await new Promise(r => setTimeout(r, 500));
+      await new Promise(r => setTimeout(r, 1200)); // extra wait for Devanagari fonts
 
       const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(container, {
         scale: 2,
         useCORS: true,
+        allowTaint: true,
         logging: false,
         backgroundColor: '#ffffff',
       });
