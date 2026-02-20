@@ -296,27 +296,23 @@ const MarathiOCR = () => {
     try {
       const wb = XLSX.utils.book_new();
 
-      // Build rows: each line of extracted text goes into its own row in column A
-      const rows: string[][] = extractedText.split('\n').map(line => [line]);
+      // Put ALL text directly into A1 as a single cell — most reliable for Devanagari on mobile
+      const ws: XLSX.WorkSheet = {};
+      const text = extractedText.trim();
+      ws['A1'] = { t: 's', v: text, w: text };
 
       if (translationResult?.translation) {
-        rows.push(['']); // blank separator
-        rows.push(['--- English Translation ---']);
-        translationResult.translation.split('\n').forEach(line => rows.push([line]));
-
-        if (translationResult.wordMeanings.length > 0) {
-          rows.push(['']);
-          rows.push(['Word', 'Meaning']);
-          translationResult.wordMeanings.forEach(({ word, meaning }) => rows.push([word, meaning]));
-        }
+        const trans = translationResult.translation.trim();
+        ws['B1'] = { t: 's', v: trans, w: trans };
+        ws['!ref'] = 'A1:B1';
+      } else {
+        ws['!ref'] = 'A1:A1';
       }
 
-      const ws = XLSX.utils.aoa_to_sheet(rows);
-      ws['!cols'] = [{ width: 80 }, { width: 60 }];
+      ws['!cols'] = [{ width: 120 }, { width: 80 }];
 
       XLSX.utils.book_append_sheet(wb, ws, 'Extracted Text');
 
-      // type: 'array' is the correct browser-compatible output type
       const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
 
       const blob = new Blob([excelBuffer], {
@@ -330,7 +326,7 @@ const MarathiOCR = () => {
 
       toast({
         title: "Excel exported",
-        description: `${rows.length} rows saved to ${fileName}`,
+        description: `Text saved in cell A1 — open file and tap A1`,
       });
     } catch (error) {
       console.error('Excel export error:', error);
