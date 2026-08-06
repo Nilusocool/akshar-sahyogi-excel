@@ -527,9 +527,13 @@ const MarathiOCR = () => {
             sliceCanvas.width = imgWidth;
             sliceCanvas.height = sliceHeight;
             const ctx = sliceCanvas.getContext('2d')!;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, imgWidth, sliceHeight);
             ctx.drawImage(canvas, 0, sourceY, imgWidth, sliceHeight, 0, 0, imgWidth, sliceHeight);
-            const sliceData = sliceCanvas.toDataURL('image/png');
-            doc.addImage(sliceData, 'PNG', margin, margin, usableWidth, sliceHeight * ratio);
+            const sliceData = sliceCanvas.toDataURL('image/jpeg', IMG_QUALITY);
+            doc.addImage(sliceData, IMG_FORMAT, margin, margin, usableWidth, sliceHeight * ratio, undefined, 'FAST');
+            sliceCanvas.width = 0;
+            sliceCanvas.height = 0;
             sourceY += sliceHeight;
             remainingHeight -= sliceHeight;
             subPage++;
