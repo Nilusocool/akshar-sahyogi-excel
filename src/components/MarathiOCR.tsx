@@ -506,14 +506,14 @@ const MarathiOCR = () => {
 
         document.body.removeChild(container);
 
-        const imgData = canvas.toDataURL('image/png');
+        const imgData = canvas.toDataURL('image/jpeg', IMG_QUALITY);
         const imgWidth = canvas.width;
         const imgHeight = canvas.height;
         const ratio = usableWidth / imgWidth;
         const scaledHeight = imgHeight * ratio;
 
         if (scaledHeight <= usableHeight) {
-          doc.addImage(imgData, 'PNG', margin, margin, usableWidth, scaledHeight);
+          doc.addImage(imgData, IMG_FORMAT, margin, margin, usableWidth, scaledHeight, undefined, 'FAST');
         } else {
           let remainingHeight = imgHeight;
           let sourceY = 0;
