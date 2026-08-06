@@ -425,7 +425,10 @@ const MarathiOCR = () => {
       await document.fonts.ready;
 
       const { default: html2canvas } = await import('html2canvas');
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+      // High-quality JPEG keeps Devanagari text crisp at 2x scale while cutting file size ~5-10x vs PNG
+      const IMG_FORMAT = 'JPEG' as const;
+      const IMG_QUALITY = 0.92;
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 10;
