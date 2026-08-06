@@ -425,7 +425,10 @@ const MarathiOCR = () => {
       await document.fonts.ready;
 
       const { default: html2canvas } = await import('html2canvas');
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+      // High-quality JPEG keeps Devanagari text crisp at 2x scale while cutting file size ~5-10x vs PNG
+      const IMG_FORMAT = 'JPEG' as const;
+      const IMG_QUALITY = 0.92;
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 10;
@@ -503,14 +506,14 @@ const MarathiOCR = () => {
 
         document.body.removeChild(container);
 
-        const imgData = canvas.toDataURL('image/png');
+        const imgData = canvas.toDataURL('image/jpeg', IMG_QUALITY);
         const imgWidth = canvas.width;
         const imgHeight = canvas.height;
         const ratio = usableWidth / imgWidth;
         const scaledHeight = imgHeight * ratio;
 
         if (scaledHeight <= usableHeight) {
-          doc.addImage(imgData, 'PNG', margin, margin, usableWidth, scaledHeight);
+          doc.addImage(imgData, IMG_FORMAT, margin, margin, usableWidth, scaledHeight, undefined, 'FAST');
         } else {
           let remainingHeight = imgHeight;
           let sourceY = 0;
@@ -524,9 +527,13 @@ const MarathiOCR = () => {
             sliceCanvas.width = imgWidth;
             sliceCanvas.height = sliceHeight;
             const ctx = sliceCanvas.getContext('2d')!;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, imgWidth, sliceHeight);
             ctx.drawImage(canvas, 0, sourceY, imgWidth, sliceHeight, 0, 0, imgWidth, sliceHeight);
-            const sliceData = sliceCanvas.toDataURL('image/png');
-            doc.addImage(sliceData, 'PNG', margin, margin, usableWidth, sliceHeight * ratio);
+            const sliceData = sliceCanvas.toDataURL('image/jpeg', IMG_QUALITY);
+            doc.addImage(sliceData, IMG_FORMAT, margin, margin, usableWidth, sliceHeight * ratio, undefined, 'FAST');
+            sliceCanvas.width = 0;
+            sliceCanvas.height = 0;
             sourceY += sliceHeight;
             remainingHeight -= sliceHeight;
             subPage++;
